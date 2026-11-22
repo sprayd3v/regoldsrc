@@ -54,7 +54,11 @@
 #include "../cl_dll/kbutton.h"
 #include "pr_edict.h"
 #include "cl_parse.h"
+#ifndef __ANDROID__
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 quakeparms_t host_parms = {};
 

@@ -14,7 +14,9 @@
 #include "voice.h"
 #include "voice_sound_engine_interface.h"
 #include "pr_cmds.h"
+#ifndef __ANDROID__
 #include <dsound.h>
+#endif
 
 // hard clip input value to -32767 <= y <= 32767
 
@@ -768,7 +770,7 @@ qboolean SXDLY_Init(int idelay, float delay) {
 		return false;
 	}
 #else
-	lpData = hData;
+	lpData = (LPSTR)hData;
 #endif
 
 	Q_memset(lpData, 0, cbsamples);

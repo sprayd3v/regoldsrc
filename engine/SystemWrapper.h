@@ -176,8 +176,8 @@ public:
 
 	bool InitVGUI( IVGuiModule* module ) override;
 
-#ifdef _WIN32
-	vgui2::Panel *GetPanel() override;
+#if defined(_WIN32) || defined(__ANDROID__)
+	vgui2::Panel *GetPanel();
 #endif
 
 	bool RegisterCommand( char* name, ISystemModule* module, int commandID ) override;

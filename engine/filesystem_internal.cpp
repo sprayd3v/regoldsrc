@@ -264,7 +264,7 @@ void FS_Unlink( const char *filename )
 	char localPath[ 512 ];
 
 	g_pFileSystem->GetLocalPath( filename, localPath, sizeof( localPath ) );
-	_unlink( localPath );
+	unlink( localPath );
 }
 
 int FS_Write( const void *pInput, int size, int count, FileHandle_t hFile )

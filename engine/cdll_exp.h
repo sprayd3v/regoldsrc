@@ -3,7 +3,7 @@
 
 #include "screenfade.h"
 
-#ifndef _WINDOWS_
+#if !defined(_WINDOWS_) && !defined(__ANDROID__)
 struct POINT
 {
 	int x;

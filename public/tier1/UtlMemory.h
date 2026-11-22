@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -16,10 +16,16 @@
 
 #include "tier0/dbg.h"
 #include <string.h>
+#include <utility>
 #include "tier0/platform.h"
 
 #include "tier0/memalloc.h"
 #include "tier0/memdbgon.h"
+
+// Bring std::swap / std::max into scope for the unqualified calls in the UTL
+// containers (C++17 no longer finds them via an implicit using-directive).
+#include <algorithm>
+using std::swap;
 
 #pragma warning (disable:4100)
 #pragma warning (disable:4514)

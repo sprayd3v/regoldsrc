@@ -25,7 +25,9 @@
 #include "sound.h"
 #include "sys_getmodes.h"
 #include <SDL2/SDL_syswm.h>
+#ifndef __ANDROID__
 #include <ddraw.h>
+#endif
 #if !defined(GLQUAKE)
 #include "d_iface.h"
 #include "r_shared.h"
@@ -1181,7 +1183,9 @@ bool CVideoMode_SoftwareLinux::Init(void* pvInstance)
 
 #if !defined ( GLQUAKE )
 #define CINTERFACE
+#ifndef __ANDROID__
 #include <ddraw.h>
+#endif
 #include <ilauncherdirectdraw.h>
 
 //-----------------------------------------------------------------------------

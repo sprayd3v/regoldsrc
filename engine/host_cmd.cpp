@@ -1,4 +1,5 @@
 #include "quakedef.h"
+#include <sys/sysinfo.h>
 #include "client.h"
 #include "dll_state.h"
 #include "host_cmd.h"
@@ -396,7 +397,7 @@ void Host_UpdateStats(void)
 	{
 		time(NULL);
 		pid_t pid = getpid();
-		Q_snprintf(statFile, sizeof(statFile), "/proc/%i/stat", pid);
+		V_snprintf(statFile, sizeof(statFile), "/proc/%i/stat", pid);
 		pFile = fopen(statFile, "rt");
 		if (!pFile)
 		{

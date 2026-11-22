@@ -1,7 +1,16 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <ctype.h>
+#include <dlfcn.h>
+#include <signal.h>
 #include "interface.h"
+
+#ifndef _WIN32
+#ifndef __debugbreak
+#define __debugbreak() raise(SIGTRAP)
+#endif
+#endif
 
 #if !defined ( _WIN32 )
 // Linux doesn't have this function so this emulates its functionality

@@ -4,7 +4,11 @@
 #include "BaseUISurface.h"
 #include "FontTextureCache.h"
 #include "vgui2/vgui_surfacelib/FontManager.h"
+#if defined(__ANDROID__)
+#include "vgui2/vgui_surfacelib/linuxfont.h"
+#else
 #include "vgui2/vgui_surfacelib/Win32Font.h"
+#endif
 
 bool CFontTextureCache::CacheEntryLessFunc( const cacheentry_t& lhs, const cacheentry_t& rhs )
 {

@@ -43,8 +43,8 @@ static engdata_t g_engdata =
 	nullptr,
 	&SZ_GetSpace,
 	&g_modfuncs,
-	&Sys_GetProcAddress,
-	&GetModuleHandle,
+	(void*)&Sys_GetProcAddress,
+	(void*)&GetModuleHandle,
 	&svs,
 	nullptr,
 	//Cast away the const correctness on the fmt parameter

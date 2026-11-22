@@ -2,8 +2,8 @@
 #define _SV_REMOTEACCESS_H_
 
 #include "IGameServerData.h"
-#include "utlbuffer.h"
-#include "utllinkedlist.h"
+#include "tier1/UtlBuffer.h"
+#include "tier1/UtlLinkedList.h"
 
 class CServerRemoteAccess: public IGameServerData {
 public:

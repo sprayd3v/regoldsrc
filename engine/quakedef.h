@@ -75,10 +75,17 @@
 #if defined(_WIN32)
 #define Q_ARRAYSIZE ARRAYSIZE
 #endif
+#ifndef Q_ARRAYSIZE
+#define Q_ARRAYSIZE ARRAYSIZE
+#endif
 
 #if defined(GLQUAKE)
 #include <GL/glew.h>
+#if defined(__ANDROID__)
+#include <GLES/gl.h>
+#else
 #include <gl/GL.h>
+#endif
 #include "qgl.h"
 #include "glquake.h"
 #endif

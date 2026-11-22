@@ -1192,7 +1192,7 @@ int CUtlRBTree<T, I, L>::Depth( I node ) const
 
 	int depthright = Depth( RightChild(node) );
 	int depthleft = Depth( LeftChild(node) );
-	return max(depthright, depthleft) + 1;
+	return (std::max)(depthright, depthleft) + 1;
 }
 
 

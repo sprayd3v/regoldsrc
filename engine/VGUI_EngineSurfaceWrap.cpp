@@ -346,12 +346,7 @@ void EngineSurfaceWrap::drawPrintText( const char* text, int textLen )
 
 			iX += a;
 
-			//On Linux, use the font's width instead
-#ifndef WIN32
-			auto wide = font->getWide();
-#else
 			auto wide = b;
-#endif
 
 			drawSetTexture( staticFontInfoVGUI->bindIndex[ staticFontInfoVGUI->pageForChar[ ch ] ] );
 

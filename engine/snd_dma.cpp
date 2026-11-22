@@ -12,7 +12,9 @@
 #include "cl_main.h"
 #include "protocol.h"
 #include "pr_cmds.h"
+#ifndef __ANDROID__
 #include <dsound.h>
+#endif
 
 void S_Play(void);
 void S_PlayVol(void);
@@ -82,7 +84,9 @@ cvar_t snd_show = { const_cast<char*>("snd_show"), const_cast<char*>("0"), FCVAR
 cvar_t _snd_mixahead = { const_cast<char*>("_snd_mixahead"), const_cast<char*>("0.1"), FCVAR_ARCHIVE };
 cvar_t speak_enable = { const_cast<char*>("speak_enabled"), const_cast<char*>("1"), FCVAR_FILTERABLE };
 
+#ifndef __ANDROID__
 extern LPDIRECTSOUNDBUFFER pDSBuf;
+#endif
 wavstream_t wavstreams[MAX_CHANNELS];
 
 void S_Update_(void);

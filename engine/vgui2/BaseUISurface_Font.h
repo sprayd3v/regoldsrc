@@ -5,9 +5,9 @@
 #include <VGUI_Dar.h>
 #define WIN32_LEAN_AND_MEAN
 #define OEMRESOURCE
-#include "..\..\common\winsani_in.h"
+#include "../../common/winsani_in.h"
 #include <windows.h>
-#include "..\..\common\winsani_out.h"
+#include "../../common/winsani_out.h"
 
 
 class VFontData

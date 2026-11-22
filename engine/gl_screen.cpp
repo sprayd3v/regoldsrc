@@ -326,7 +326,7 @@ void SCR_DrawDownloadText( void )
 
 		vrect_t rcFill;
 		rcFill.x = (vid.width - iWidth) / 2;
-		rcFill.y = max(22, (int)(vid.height) - 40);
+		rcFill.y = (std::max)(22, (int)(vid.height) - 40);
 		rcFill.width = iWidth + 2;
 		rcFill.height = vid.height <= 10 ? vid.height - 2 : 14;
 

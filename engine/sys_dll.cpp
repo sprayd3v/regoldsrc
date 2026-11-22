@@ -26,7 +26,7 @@
 #ifdef WIN32
 #include "winheaders.h"
 #else
-#error
+
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
@@ -748,8 +748,8 @@ char* FindAddressInTable(extensiondll_t* pDll, uint32 function)
 #else
 	Dl_info addrInfo;
 
-	if (dladdr(function, &addrInfo))
-		return addrInfo.dli_sname;
+	if (dladdr((const void*)function, &addrInfo))
+		return (char*)addrInfo.dli_sname;
 #endif
 
 	return NULL;
@@ -1066,7 +1066,7 @@ void LoadEntityDLLs(char* szBaseDir)
 					*pszUnderscore = '\0';
 
 					//Append correct extension.
-					Q_strcat(szValue, DEFAULT_SO_EXT, ARRAYSIZE(szValue));
+					V_strcat(szValue, DEFAULT_SO_EXT, (int)sizeof(szValue));
 				}
 #endif
 				char* updir = Q_strstr(szValue, "..");

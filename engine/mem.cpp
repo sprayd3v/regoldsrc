@@ -140,7 +140,7 @@ char *Mem_Strdup( const char *strSource )
 #ifdef _DEBUG
 	//DbgPrint(m_fMessages, "trying to duplicate string %s [%8.8lf perc. of total %u, %8.8lf perc. of current %u] at %s#%d\r\n", strSource, 
 	//	computeTotalPercent(strlen(strSource) + 1), total_allocated, computeCurrentPercent(strlen(strSource) + 1), current_allocated, file, line);
-	char* rg = _strdup(strSource);
+	char* rg = strdup(strSource);
 
 	//current_allocated += strlen(strSource) + 1;
 	//total_allocated += strlen(strSource) + 1;
@@ -149,7 +149,7 @@ char *Mem_Strdup( const char *strSource )
 
 	return rg;
 #else
-	return _strdup( strSource );
+	return strdup( strSource );
 #endif
 }
 

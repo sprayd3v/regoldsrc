@@ -126,6 +126,7 @@ struct extensiondll_t
 	CSysModule* pDLLHandle;
 	functiontable_t* functionTable;
 	int functionCount;
+	void* lDLLHandle;
 };
 
 using FIELDIOFUNCTION = void( * )();

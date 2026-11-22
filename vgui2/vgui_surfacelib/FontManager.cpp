@@ -97,7 +97,7 @@ CFontManager::CFontManager()
 	m_FontAmalgams.AddToTail();
 	m_Win32Fonts.EnsureCapacity(MAX_INITIAL_FONTS);
 
-#ifdef LINUX
+#if defined(LINUX) && !defined(__ANDROID__)
 	FT_Error error = FT_Init_FreeType(&library);
 	if (error)
 		Error("Unable to initalize freetype library, is it installed?");
@@ -115,7 +115,7 @@ CFontManager::~CFontManager()
 {
 	ClearAllFonts();
 	m_FontAmalgams.RemoveAll();
-#ifdef LINUX
+#if defined(LINUX) && !defined(__ANDROID__)
 	FT_Done_FreeType(library);
 #endif
 }

@@ -6,7 +6,7 @@
 #include "spritegn.h"
 #include "bspfile.h"
 #include "crc.h"
-#include "..\common\com_model.h"
+#include "../common/com_model.h"
 
 #define MAX_KNOWN_MODELS	1024
 

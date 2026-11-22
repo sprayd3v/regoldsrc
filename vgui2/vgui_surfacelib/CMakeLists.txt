@@ -12,7 +12,8 @@ BEGIN_SRC( VGUI2_SURFACELIB_SOURCE_FILES "Source Files" )
 		SOURCES
 		"FontAmalgam.cpp"
 		"FontManager.cpp"
-		"Win32Font.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:Win32Font.cpp>"
+		"$<$<BOOL:${ANDROID}>:linuxfont.cpp>"
 	)
 END_SRC( VGUI2_SURFACELIB_SOURCE_FILES "Source Files" )
 

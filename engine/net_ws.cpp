@@ -15,8 +15,16 @@
 #include "../cl_dll/kbutton.h"
 #include "cl_main.h"
 #include "host.h"
+#ifndef __ANDROID__
 #include <WSipx.h>
 #include <winsock.h>
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+#endif
 
 qboolean net_thread_initialized;
 
@@ -871,7 +879,7 @@ qboolean NET_QueuePacket(netsrc_t sock)
 
 			if (err != WSAEWOULDBLOCK && err != WSAECONNRESET && err != WSAECONNREFUSED)
 #else
-			int err = *_errno_location();
+			int err = errno;
 
 			if (err != 11 && err != 104 && err != 111)
 #endif
@@ -1309,7 +1317,7 @@ void NET_SendPacket(netsrc_t sock, int length, void* data, netadr_t to)
 			))
 			return;
 #else
-		err = *_errno_location();
+		err = errno;
 		if (err == 11 || err == 111 || err == 104 || (err == 99 && to.type == NA_BROADCAST))
 			return;
 #endif
@@ -1350,7 +1358,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 		int err = WSAGetLastError();
 		if (err != WSAEAFNOSUPPORT)
 #else
-		int err = *_errno_location();
+		int err = errno;
 		if (err != 97)
 #endif
 		{
@@ -1368,7 +1376,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 #ifdef _WIN32
 		int err = WSAGetLastError();
 #else
-		int err = *_errno_location();
+		int err = errno;
 #endif
 		Con_Printf(const_cast<char*>("WARNING: UDP_OpenSocket: port: %d  ioctl FIONBIO: %s\n"), port, NET_ErrorString(err));
 		return INV_SOCK;
@@ -1384,7 +1392,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 #ifdef _WIN32
 		int err = WSAGetLastError();
 #else
-		int err = *_errno_location();
+		int err = errno;
 #endif
 		Con_Printf(const_cast<char*>("WARNING: UDP_OpenSocket: port: %d  setsockopt SO_BROADCAST: %s\n"), port, NET_ErrorString(err));
 		return INV_SOCK;
@@ -1401,7 +1409,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 #ifdef _WIN32
 			int err = WSAGetLastError();
 #else
-			int err = *_errno_location();
+			int err = errno;
 #endif
 			Con_Printf(const_cast<char*>("WARNING: UDP_OpenSocket: port: %d  setsockopt SO_REUSEADDR: %s\n"), port, NET_ErrorString(err));
 			return INV_SOCK;
@@ -1415,7 +1423,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 		Con_Printf(const_cast<char*>("Enabling LOWDELAY TOS option\n"));
 		setsockopt(newsocket, 0, 1, (char*)&tos, sizeof(tos));
 
-		int err = *_errno_location();
+		int err = errno;
 
 		if (err != 92)
 		{
@@ -1444,7 +1452,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 #ifdef _WIN32
 		int err = WSAGetLastError();
 #else
-		int err = *_errno_location();
+		int err = errno;
 #endif
 		Con_Printf(const_cast<char*>("WARNING: UDP_OpenSocket: port: %d  bind: %s\n"), port, NET_ErrorString(err));
 		closesocket(newsocket);
@@ -1457,7 +1465,7 @@ SOCKET NET_IPSocket(char* net_interface, int port, qboolean multicast)
 #ifdef _WIN32
 		int err = WSAGetLastError();
 #else
-		int err = *_errno_location();
+		int err = errno;
 #endif
 		Con_DPrintf(const_cast<char*>("WARNING: UDP_OpenSocket: port %d setsockopt IP_MULTICAST_LOOP: %s\n"), port, NET_ErrorString(err));
 	}
@@ -1920,7 +1928,7 @@ qboolean NET_JoinGroup(netsrc_t sock, netadr_t addr)
 	int net_socket = ip_sockets[sock];
 	if (setsockopt(net_socket, IPPROTO_IP, 35, (char*)&mreq, sizeof(mreq)) == -1)
 	{
-		int err = *_errno_location();
+		int err = errno;
 		if (err != 97)
 		{
 			Con_Printf(const_cast<char*>("WARNING: NET_JoinGroup: IP_ADD_MEMBERSHIP: %s"), NET_ErrorString(err));

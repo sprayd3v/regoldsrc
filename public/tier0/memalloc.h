@@ -104,7 +104,7 @@ inline void *MemAlloc_AllocAligned( size_t size, size_t align )
 	if ( (pAlloc = (unsigned char*)g_pMemAlloc->Alloc( sizeof(void *) + align + size ) ) == (unsigned char*)NULL)
 		return NULL;
 
-	pResult = (unsigned char*)( (unsigned)(pAlloc + sizeof(void *) + align ) & ~align );
+	pResult = (unsigned char*)( (uintptr_t)(pAlloc + sizeof(void *) + align ) & ~align );
 	((unsigned char**)(pResult))[-1] = pAlloc;
 
 	return (void *)pResult;
@@ -122,7 +122,7 @@ inline void *MemAlloc_AllocAligned( size_t size, size_t align, const char *pszFi
 	if ( (pAlloc = (unsigned char*)g_pMemAlloc->Alloc_Debug( sizeof(void *) + align + size, pszFile, nLine, 0 ) ) == (unsigned char*)NULL)
 		return NULL;
 
-	pResult = (unsigned char*)( (unsigned)(pAlloc + sizeof(void *) + align ) & ~align );
+	pResult = (unsigned char*)( (uintptr_t)(pAlloc + sizeof(void *) + align ) & ~align );
 	((unsigned char**)(pResult))[-1] = pAlloc;
 
 	return (void *)pResult;
@@ -130,35 +130,35 @@ inline void *MemAlloc_AllocAligned( size_t size, size_t align, const char *pszFi
 
 inline void MemAlloc_FreeAligned( void *pMemBlock )
 {
-	unsigned *pAlloc;
+	uintptr_t *pAlloc;
 
 	if ( pMemBlock == NULL )
 		return;
 
-	pAlloc = (unsigned *)pMemBlock;
+	pAlloc = (uintptr_t *)pMemBlock;
 
 	// pAlloc points to the pointer to starting of the memory block
-	pAlloc = (unsigned *)(((unsigned)pAlloc & ~( sizeof(void *) - 1 ) ) - sizeof(void *));
+	pAlloc = (uintptr_t *)(((uintptr_t)pAlloc & ~( sizeof(void *) - 1 ) ) - sizeof(void *));
 
 	// pAlloc is the pointer to the start of memory block
-	pAlloc = *( (unsigned **)pAlloc );
+	pAlloc = *( (uintptr_t **)pAlloc );
 	g_pMemAlloc->Free( (void *)pAlloc, 0 );
 }
 
 inline size_t MemAlloc_GetSizeAligned( void *pMemBlock )
 {
-	unsigned *pAlloc;
+	uintptr_t *pAlloc;
 
 	if ( pMemBlock == NULL )
 		return 0;
 
-	pAlloc = (unsigned *)pMemBlock;
+	pAlloc = (uintptr_t *)pMemBlock;
 
 	// pAlloc points to the pointer to starting of the memory block
-	pAlloc = (unsigned *)(((unsigned)pAlloc & ~( sizeof(void *) - 1 ) ) - sizeof(void *));
+	pAlloc = (uintptr_t *)(((uintptr_t)pAlloc & ~( sizeof(void *) - 1 ) ) - sizeof(void *));
 
 	// pAlloc is the pointer to the start of memory block
-	pAlloc = *((unsigned **)pAlloc );
+	pAlloc = *((uintptr_t **)pAlloc );
 	return g_pMemAlloc->GetSize( (void *)pAlloc ) - ( (byte *)pMemBlock - (byte *)pAlloc );
 }
 

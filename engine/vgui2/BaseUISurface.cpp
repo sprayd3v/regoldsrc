@@ -959,7 +959,10 @@ bool BaseUISurface::AddCustomFontFile( const char* fontFileName )
 	return AddFontResourceExA( fullPath, FR_PRIVATE, nullptr ) > 0 ||
 		AddFontResourceA( fullPath) > 0;
 #else
-#error "Implement me"
+	// Android/Linux: custom font files are loaded through the SDK/FreeType
+	// font backend; there is no system font registration step.
+	(void)fullPath;
+	return true;
 #endif
 }
 

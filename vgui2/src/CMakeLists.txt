@@ -12,7 +12,7 @@ BEGIN_SRC( VGUI2_SOURCE_FILES "Source Files" )
 		SOURCES
 		"${SRCDIR}/public/interface.cpp"
 		"${SRCDIR}/public/UnicodeFileHelpers.cpp"
-		"${SRCDIR}/public/filesystem_helpers.cpp"
+		"${SRCDIR}/filesystem/FileSystem_Stdio/filesystem_helpers.cpp"
 
 		"Bitmap.cpp"
 		"Border.cpp"

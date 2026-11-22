@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -282,6 +282,12 @@ inline void CCycleCount::Sample()
 		mov		[ecx],     eax
 		mov		[ecx+4],   edx
 	}
+#elif defined __aarch64__
+	// ARM64 has no RDTSC; read the virtual counter (CNTVCT_EL0).
+	unsigned long long cnt64;
+	__asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(cnt64));
+	pSample[0] = (unsigned long)(cnt64 & 0xFFFFFFFFULL);
+	pSample[1] = (unsigned long)(cnt64 >> 32);
 #elif defined POSIX
        __asm__ __volatile__ (  
 			"rdtsc\n\t"
@@ -290,6 +296,13 @@ inline void CCycleCount::Sample()
                         : /* no output regs */
                         : "D" (pSample)
                         : "%eax", "%edx");
+#else
+	// Fallback: use a monotonic clock via SDL.
+	{
+		unsigned long long cnt64 = (unsigned long long)SDL_GetPerformanceCounter();
+		pSample[0] = (unsigned long)(cnt64 & 0xFFFFFFFFULL);
+		pSample[1] = (unsigned long)(cnt64 >> 32);
+	}
 #endif
 }
 

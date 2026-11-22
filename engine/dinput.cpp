@@ -7,7 +7,9 @@
 #include <windows.h>
 #include "winsani_out.h"
 #define CINTERFACE
+#ifndef __ANDROID__
 #include <dinput.h>
+#endif
 #include "winquake.h"
 #include "quakedef.h"
 #include <SDL2\SDL_syswm.h>

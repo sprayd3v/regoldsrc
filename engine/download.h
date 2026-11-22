@@ -3,8 +3,8 @@
 
 #include <UtlVector.h>
 #include <UtlRBTree.h>
-#include "utlbuffer.h"
-#include "utllinkedlist.h"
+#include "tier1/UtlBuffer.h"
+#include "tier1/UtlLinkedList.h"
 #include "steam/isteamhttp.h"
 #include "steam/steam_api.h"
 

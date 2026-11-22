@@ -17,15 +17,29 @@ link_directories(
 
 ### SDL2
 
-function( target_use_sdl2 target ) # TODO(SanyaSho): Linux support
-	set( SDL2_INCLUDE_DIR "${SRCDIR}/external/SDL2/include" )
+function( target_use_sdl2 target )
+	if( ANDROID )
+		# Android build: use our cross-compiled SDL2 from SDL2-src
+		set( SDL2_INCLUDE_DIR "${SRCDIR}/../SDL2-src/include" )
+		set( SDL2_CONFIG_DIR "${SRCDIR}/../SDL2-src/include/SDL2" )
+		set( SDL2_LIB_DIR "${SRCDIR}/../SDL2-src/build-android" )
 
-	file( GLOB SDL2_HEADER_FILES "${SDL2_INCLUDE_DIR}/SDL2/*.h" )
+		file( GLOB SDL2_HEADER_FILES "${SDL2_INCLUDE_DIR}/*.h" )
 
-	target_sources( ${target} PRIVATE ${SDL2_HEADER_FILES} )
-	target_include_directories( ${target} PRIVATE "${SDL2_INCLUDE_DIR}" )
-	target_link_directories( ${target} PRIVATE "${SRCDIR}/external/SDL2/lib" )
-	target_link_libraries( ${target} PRIVATE SDL2 )
+		target_sources( ${target} PRIVATE ${SDL2_HEADER_FILES} )
+		target_include_directories( ${target} PRIVATE "${SDL2_CONFIG_DIR}" "${SDL2_INCLUDE_DIR}" )
+		target_link_directories( ${target} PRIVATE "${SDL2_LIB_DIR}" )
+		target_link_libraries( ${target} PRIVATE SDL2 )
+	else()
+		set( SDL2_INCLUDE_DIR "${SRCDIR}/external/SDL2/include" )
+
+		file( GLOB SDL2_HEADER_FILES "${SDL2_INCLUDE_DIR}/SDL2/*.h" )
+
+		target_sources( ${target} PRIVATE ${SDL2_HEADER_FILES} )
+		target_include_directories( ${target} PRIVATE "${SDL2_INCLUDE_DIR}" )
+		target_link_directories( ${target} PRIVATE "${SRCDIR}/external/SDL2/lib" )
+		target_link_libraries( ${target} PRIVATE SDL2 )
+	endif()
 endfunction()
 
 

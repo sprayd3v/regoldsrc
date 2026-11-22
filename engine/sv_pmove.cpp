@@ -2,7 +2,7 @@
 #include "sound.h"
 #include "host.h"
 #include "sv_main.h"
-#include "pm_shared\pm_movevars.h"
+#include "pm_shared/pm_movevars.h"
 #include "pmove.h"
 #include "pr_cmds.h"
 

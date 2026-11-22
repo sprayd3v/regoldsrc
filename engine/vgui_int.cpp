@@ -68,7 +68,7 @@ int VGui_Key_Event( int down, int keynum, const char* pszCurrentBinding )
 	return VGuiWrap2_Key_Event( down, keynum, pszCurrentBinding ) != 0;
 }
 
-#ifndef WIN32
+#if !defined(WIN32) && !defined(__ANDROID__)
 #ifdef WIN32
 #pragma pack( push )
 #pragma pack( 1 )

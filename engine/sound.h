@@ -184,9 +184,10 @@ extern	int			total_channels;
 #ifdef _WIN32
 extern LPDIRECTSOUND pDS;
 extern LPDIRECTSOUNDBUFFER pDSBuf, pDSPBuf;
+#endif
 
 void SNDDMA_Shutdown();
-#endif
+extern dma_t dma;
 
 #define CHAR_STREAM			'*'		// as one of 1st 2 chars in name, indicates streaming wav data
 #define CHAR_USERVOX		'?'		// as one of 1st 2 chars in name, indicates user realtime voice data

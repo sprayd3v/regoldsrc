@@ -7,7 +7,13 @@
 #ifdef WIN32
 #include <Winsock2.h>
 #else
-#error "Implement me"
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
 #endif
 
 #include "steam/steam_api.h"
@@ -731,7 +737,7 @@ int RunListenServer(void* instance, char* basedir, char* cmdline, char* postRest
 
 	TraceInit("FileSystem_Init(basedir, (void *)filesystemFactory)", "FileSystem_Shutdown()", 0);
 
-	if (FileSystem_Init(basedir, filesystemFactory))
+	if (FileSystem_Init(basedir, (void*)filesystemFactory))
 	{
 		VideoMode_Create();
 
@@ -927,7 +933,7 @@ bool CDedicatedServerAPI::Init( char* basedir, char* cmdline, CreateInterfaceFn 
 		g_bIsDedicatedServer = true;
 
 		TraceInit( "FileSystem_Init(basedir, (void *)filesystemFactory)", "FileSystem_Shutdown()", 0 );
-		if( FileSystem_Init( basedir, filesystemFactory ) &&
+		if( FileSystem_Init( basedir, (void*)filesystemFactory ) &&
 			game->Init( NULL ) &&
 			eng->Load( true, basedir, cmdline ) )
 		{

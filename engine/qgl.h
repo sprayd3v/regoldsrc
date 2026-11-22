@@ -574,7 +574,7 @@ extern BOOL( WINAPI * qwglSwapIntervalEXT )( int interval );
 
 #endif	// _WIN32
 
-#if ( (defined __linux__ )  || (defined __FreeBSD__ ) ) // rb010123
+#if ( (defined __linux__ )  || (defined __FreeBSD__ ) ) && !defined( __ANDROID__ ) // rb010123
 
 //FX Mesa Functions
 // bk001129 - from cvs1.17 (mkv)
