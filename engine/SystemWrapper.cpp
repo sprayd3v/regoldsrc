@@ -3,6 +3,7 @@
 #include "quakedef.h"
 #include "buildnum.h"
 #include "FilePaths.h"
+#include "interface.h"
 #include "SystemWrapper.h"
 #include "TokenLine.h"
 
@@ -769,27 +770,31 @@ SystemWrapper::library_t* SystemWrapper::GetLibrary( char* name )
 
 	snprintf( pLib->name, ARRAYSIZE( pLib->name ), "%s" DEFAULT_SO_EXT, fixedname );
 
+#ifdef __ANDROID__
+	// All modules are statically linked into libregoldsrc.so and share one
+	// CreateInterface registry, so no dynamic loading is required.
+	pLib->handle = nullptr;
+	pLib->createInterfaceFn = Sys_GetFactoryThis();
+#else
 	FS_GetLocalCopy( pLib->name );
 	pLib->handle = Sys_LoadModule( pLib->name );
 
 	if( pLib->handle )
 	{
 		pLib->createInterfaceFn = Sys_GetFactory( pLib->handle );
+	}
+#endif
 
-		if( pLib->createInterfaceFn )
-		{
-			m_Libraries.Add( pLib );
+	if( pLib->createInterfaceFn )
+	{
+		m_Libraries.Add( pLib );
 
-			DPrintf( const_cast<char*>("Loaded library %s.\n"), pLib->name );
+		DPrintf( const_cast<char*>("Loaded library %s.\n"), pLib->name );
 
-			return pLib;
-		}
-
-		DPrintf( const_cast<char*>("ERROR! System::GetLibrary: coulnd't get object factory(%s).\n"), pLib->name );
-
+		return pLib;
 	}
 
-	DPrintf( const_cast<char*>("ERROR! System::GetLibrary: coulnd't load library (%s).\n"), pLib->name );
+	DPrintf( const_cast<char*>("ERROR! System::GetLibrary: couldn't get object factory(%s).\n"), pLib->name );
 
 	Mem_Free( pLib );
 

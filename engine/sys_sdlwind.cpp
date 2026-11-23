@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cmath>
 
 #include "winheaders.h"
 
@@ -92,6 +93,144 @@ void GetWindowNameFromGameDir( char* output, int outputBufferSize )
 	}
 }
 
+#ifdef __ANDROID__
+// Touch input mapping. VGUI menus receive synthetic SDL mouse events; gameplay
+// uses the FWGS client's movement/look exports. On-screen action buttons will be
+// added later by the caller, so this layer only handles touch motion.
+namespace
+{
+enum class TouchRole : unsigned char
+{
+	None,
+	Menu,
+	Move,
+	Look
+};
+
+struct TouchPoint_t
+{
+	SDL_FingerID id = 0;
+	bool down = false;
+	float startX = 0.0f;
+	float startY = 0.0f;
+	float x = 0.0f;
+	float y = 0.0f;
+	float lastX = 0.0f;
+	float lastY = 0.0f;
+	TouchRole role = TouchRole::None;
+};
+
+TouchPoint_t g_TouchPoints[ 10 ];
+
+const float TOUCH_JOYSTICK_DEADZONE = 0.18f;
+const float TOUCH_MOVE_SPLIT = 0.5f;
+const float TOUCH_LOOK_SCALE = 0.022f;
+
+int TouchToPixelX( float normalizedX, int windowWidth )
+{
+	return SDL_clamp( (int)( normalizedX * (float)windowWidth ), 0, windowWidth - 1 );
+}
+
+int TouchToPixelY( float normalizedY, int windowHeight )
+{
+	return SDL_clamp( (int)( normalizedY * (float)windowHeight ), 0, windowHeight - 1 );
+}
+
+void PushTouchMouseButton( Uint32 eventType, Uint8 button, int x, int y )
+{
+	SDL_Event event;
+	SDL_zero( event );
+	event.type = eventType;
+	event.button.type = eventType;
+	// BaseUISurface uses timestamp for double-click detection. Leaving it at
+	// zero made every second tap an accidental double-click.
+	event.button.timestamp = SDL_GetTicks();
+	event.button.button = button;
+	event.button.state = ( eventType == SDL_MOUSEBUTTONDOWN ) ? SDL_PRESSED : SDL_RELEASED;
+	event.button.clicks = 1;
+	event.button.x = x;
+	event.button.y = y;
+	SDL_PushEvent( &event );
+}
+
+void PushTouchMouseMotion( int x, int y )
+{
+	SDL_Event event;
+	SDL_zero( event );
+	event.type = SDL_MOUSEMOTION;
+	event.motion.type = SDL_MOUSEMOTION;
+	event.motion.timestamp = SDL_GetTicks();
+	event.motion.x = x;
+	event.motion.y = y;
+	event.motion.state = SDL_GetMouseState( nullptr, nullptr );
+	SDL_PushEvent( &event );
+}
+
+TouchRole TouchRoleFromPoint( float x )
+{
+	// Left half moves, right half looks. No button zones here yet.
+	return x < TOUCH_MOVE_SPLIT ? TouchRole::Move : TouchRole::Look;
+}
+
+void ApplyTouchMove( TouchPoint_t& point )
+{
+	const float dx = point.x - point.startX;
+	const float dy = point.y - point.startY;
+	float forward = 0.0f;
+	float side = 0.0f;
+
+	if( fabsf( dy ) > TOUCH_JOYSTICK_DEADZONE && fabsf( dy ) >= fabsf( dx ) )
+		forward = ( dy < 0.0f ) ? 1.0f : -1.0f;
+	else if( fabsf( dx ) > TOUCH_JOYSTICK_DEADZONE )
+		side = ( dx > 0.0f ) ? 1.0f : -1.0f;
+
+	ClientDLL_IN_ClientMoveEvent( forward, side );
+}
+
+void ApplyTouchLook( TouchPoint_t& point, int windowWidth, int windowHeight )
+{
+	const float dx = ( point.x - point.lastX ) * (float)windowWidth;
+	const float dy = ( point.y - point.lastY ) * (float)windowHeight;
+	if( dx != 0.0f || dy != 0.0f )
+		ClientDLL_IN_ClientLookEvent( -dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE );
+
+	point.lastX = point.x;
+	point.lastY = point.y;
+}
+
+bool HasActiveMovePoint( const TouchPoint_t* exclude )
+{
+	for( int i = 0; i < 10; ++i )
+	{
+		const TouchPoint_t& other = g_TouchPoints[ i ];
+		if( &other != exclude && other.down && other.role == TouchRole::Move )
+			return true;
+	}
+	return false;
+}
+
+void ReleaseTouchPoint( TouchPoint_t& point )
+{
+	// Another finger may still be holding the move zone; do not cancel it.
+	if( point.role == TouchRole::Move && !HasActiveMovePoint( &point ) )
+		ClientDLL_IN_ClientMoveEvent( 0.0f, 0.0f );
+
+	point.down = false;
+	point.id = 0;
+	point.role = TouchRole::None;
+}
+
+void ReleaseAllTouchPoints()
+{
+	for( int i = 0; i < 10; ++i )
+	{
+		if( g_TouchPoints[ i ].down )
+			ReleaseTouchPoint( g_TouchPoints[ i ] );
+	}
+}
+}
+#endif // __ANDROID__
+
 class CGame final : public IGame
 {
 public:
@@ -169,6 +308,10 @@ bool CGame::Init( void *pvInstance )
 
 bool CGame::Shutdown()
 {
+#ifdef __ANDROID__
+	ReleaseAllTouchPoints();
+#endif
+
 	if (m_hSDLRenderer && m_bCreatedRenderer)
 		SDL_DestroyRenderer(this->m_hSDLRenderer);
 
@@ -184,6 +327,19 @@ bool CGame::Shutdown()
 void SDL_SetAttributes(bool tryNewCtx)
 {
 	SDL_InitSubSystem(SDL_INIT_EVERYTHING);
+
+#ifdef __ANDROID__
+	// Android only exposes OpenGL ES. The renderer uses the fixed-function
+	// GLES1 entry points loaded in qgl.cpp (glBegin/glEnd/etc.), so requesting
+	// an ES 2.0 context would leave those pointers null. Force a GLES1 context.
+	tryNewCtx = false;
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 1 );
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
+	SDL_SetHint( SDL_HINT_TOUCH_MOUSE_EVENTS, "0" );
+	SDL_SetHint( SDL_HINT_MOUSE_TOUCH_EVENTS, "0" );
+#endif
+
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -396,7 +552,7 @@ void CGame::SleepUntilInput( int time )
 						if( static_cast<size_t>( iLength ) <= uiSpaceLeft )
 							uiSpaceLeft = iLength;
 
-						Q_strncpy( &chat_buffer[chat_bufferlen], ev.edit.text, uiSpaceLeft);
+						Q_strncpy( &chat_buffer[chat_bufferlen], ev.text.text, uiSpaceLeft);
 						chat_bufferlen += uiSpaceLeft;
 
 						chat_buffer[chat_bufferlen] = 0;
@@ -410,6 +566,9 @@ void CGame::SleepUntilInput( int time )
 					switch( ev.window.event )
 					{
 					case SDL_WINDOWEVENT_CLOSE:
+#ifdef __ANDROID__
+						ReleaseAllTouchPoints();
+#endif
 						if( eng->GetState() == 1 )
 							eng->SetQuitting( IEngine::QUIT_TODESKTOP );
 						if (m_hSDLRenderer != NULL && m_bCreatedRenderer )
@@ -421,6 +580,9 @@ void CGame::SleepUntilInput( int time )
 
 					case SDL_WINDOWEVENT_HIDDEN:
 					case SDL_WINDOWEVENT_FOCUS_LOST:
+#ifdef __ANDROID__
+						ReleaseAllTouchPoints();
+#endif
 						AppActivate( false );
 						break;
 
@@ -458,6 +620,114 @@ void CGame::SleepUntilInput( int time )
 					eng->TrapKey_Event( GetEngineKeyFromSDLScancode( ev.key.keysym.scancode ), false );
 					break;
 				}
+
+#ifdef __ANDROID__
+			case SDL_FINGERDOWN:
+			case SDL_FINGERUP:
+			case SDL_FINGERMOTION:
+				{
+					int windowW = 1;
+					int windowH = 1;
+					SDL_GetWindowSize( m_hSDLWindow, &windowW, &windowH );
+
+					const SDL_FingerID fingerId = ev.tfinger.fingerId;
+
+					TouchPoint_t* point = nullptr;
+					for( int i = 0; i < 10; ++i )
+					{
+						if( g_TouchPoints[ i ].down && g_TouchPoints[ i ].id == fingerId )
+						{
+							point = &g_TouchPoints[ i ];
+							break;
+						}
+					}
+
+					if( ev.type == SDL_FINGERDOWN )
+					{
+						if( point )
+							break;
+
+						for( int i = 0; i < 10; ++i )
+						{
+							if( !g_TouchPoints[ i ].down )
+							{
+								point = &g_TouchPoints[ i ];
+								point->id = fingerId;
+								point->startX = ev.tfinger.x;
+								point->startY = ev.tfinger.y;
+								point->x = ev.tfinger.x;
+								point->y = ev.tfinger.y;
+								point->lastX = ev.tfinger.x;
+								point->lastY = ev.tfinger.y;
+								point->role = TouchRole::None;
+								point->down = true;
+								break;
+							}
+						}
+					}
+					else if( point )
+					{
+						point->x = ev.tfinger.x;
+						point->y = ev.tfinger.y;
+					}
+
+					if( !point )
+						break;
+
+					const int pixelX = TouchToPixelX( point->x, windowW );
+					const int pixelY = TouchToPixelY( point->y, windowH );
+
+					if( ev.type == SDL_FINGERDOWN )
+					{
+						// IsCursorVisible() is not a reliable gameplay test: the HUD can
+						// leave a cursor set while key_dest is still key_game, which made
+						// every gameplay touch turn into a synthetic menu click.
+						const bool bMenuInput = key_dest != key_game || VGuiWrap2_IsGameUIVisible();
+						if( bMenuInput )
+						{
+							point->role = TouchRole::Menu;
+							// VGUI resolves the clicked panel from the last cursor
+							// position, so move the cursor to the touch point first.
+							PushTouchMouseMotion( pixelX, pixelY );
+							PushTouchMouseButton( SDL_MOUSEBUTTONDOWN,
+								SDL_BUTTON_LEFT, pixelX, pixelY );
+						}
+						else
+						{
+							point->role = TouchRoleFromPoint( point->startX );
+							if( point->role == TouchRole::Move )
+								ApplyTouchMove( *point );
+						}
+					}
+					else if( ev.type == SDL_FINGERMOTION )
+					{
+						switch( point->role )
+						{
+						case TouchRole::Menu:
+							PushTouchMouseMotion( pixelX, pixelY );
+							break;
+						case TouchRole::Move:
+							ApplyTouchMove( *point );
+							break;
+						case TouchRole::Look:
+							ApplyTouchLook( *point, windowW, windowH );
+							break;
+						default:
+							break;
+						}
+					}
+					else if( ev.type == SDL_FINGERUP )
+					{
+						if( point->role == TouchRole::Menu )
+						{
+							PushTouchMouseButton( SDL_MOUSEBUTTONUP,
+								SDL_BUTTON_LEFT, pixelX, pixelY );
+						}
+						ReleaseTouchPoint( *point );
+					}
+					break;
+				}
+#endif // __ANDROID__
 
 			case SDL_QUIT:
 				{
@@ -520,21 +790,21 @@ void CGame::SleepUntilInput( int time )
 					case SDL_BUTTON_RIGHT:
 						if( ev.type == SDL_MOUSEBUTTONDOWN )
 						{
-							mouseCode |= SDL_BUTTON_MMASK;
-						}
-						else
-						{
-							mouseCode &= ~SDL_BUTTON_MMASK;
-						}
-						break;
-					case SDL_BUTTON_MIDDLE:
-						if( ev.type == SDL_MOUSEBUTTONDOWN )
-						{
 							mouseCode |= SDL_BUTTON_RMASK;
 						}
 						else
 						{
 							mouseCode &= ~SDL_BUTTON_RMASK;
+						}
+						break;
+					case SDL_BUTTON_MIDDLE:
+						if( ev.type == SDL_MOUSEBUTTONDOWN )
+						{
+							mouseCode |= SDL_BUTTON_MMASK;
+						}
+						else
+						{
+							mouseCode &= ~SDL_BUTTON_MMASK;
 						}
 						break;
 
@@ -755,6 +1025,10 @@ void CGame::AppActivate( bool fActive )
 	else
 	{
 		fputs( "AppActive: not active\n", stderr );
+
+#ifdef __ANDROID__
+		ReleaseAllTouchPoints();
+#endif
 
 		if( host_initialized )
 		{

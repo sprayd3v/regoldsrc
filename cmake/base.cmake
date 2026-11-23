@@ -9,19 +9,25 @@ set( IS_POSIX 0 )
 
 if( WIN32 )
 	set( IS_WINDOWS 1 )
-elseif( POSIX )
+elseif( POSIX OR ANDROID )
+	# CMake does not define POSIX, but GoldSrc's platform.h requires it on
+	# every non-Windows target. Android is POSIX underneath.
 	set( IS_POSIX 1 )
 endif()
 
 if( WIN32 )
 	set( _DLL_EXT ".dll" )
-elseif( LINUX )
+elseif( LINUX OR ANDROID )
 	set( _DLL_EXT ".so" )
 endif()
 
 add_compile_definitions(
 	_DLL_EXT=${_DLL_EXT}
 )
+
+if( ANDROID )
+	add_compile_definitions( POSIX )
+endif()
 
 if( ${IS_WINDOWS} )
 	string( REGEX REPLACE "/W[0-4]" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}" )

@@ -717,7 +717,16 @@ enum
 
 
 typedef unsigned int	func_t;
+
+// String offsets are pointer differences (pointer - pStringBase). On 64-bit
+// targets they do not fit in 32 bits; truncating them produces bogus entity
+// classname pointers during map spawn.
+#if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__)
+#include <stdint.h>
+typedef uintptr_t	string_t;
+#else
 typedef unsigned int	string_t;
+#endif
 
 typedef unsigned char 		byte;
 typedef unsigned short 		word;

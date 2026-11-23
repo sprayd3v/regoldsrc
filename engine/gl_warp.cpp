@@ -1,6 +1,7 @@
 // gl_warp.cpp -- sky and water polygons
 
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include "sys.h"
 #include "gl_model.h"
 #include "cl_spectator.h"
@@ -707,6 +708,8 @@ GLuint gSkyTexNumber[6];
 
 void R_LoadSkys( void )
 {
+	Android_Log( 4, "STAGE 28 R_LoadSkys begin" );
+
 	int		i, j, palCount;
 	int		bmpWidth, bmpHeight;	// width and height of loaded BMP texture
 	int		tgaWidth, tgaHeight;	// width and height of loaded TGA texture
@@ -890,6 +893,8 @@ void R_LoadSkys( void )
 	Mem_Free(buffer);
 
 	gLoadSky = false; // mark as loaded
+
+	Android_Log( 4, "STAGE 28 R_LoadSkys end" );
 }
 
 vec3_t skyclip[6] =

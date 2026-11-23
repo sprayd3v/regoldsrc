@@ -3,6 +3,10 @@
 
 #include <vgui/ISystem.h>
 
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+
 class CSystem : public vgui2::ISystem
 {
 public:
@@ -95,7 +99,11 @@ private:
 	char m_szFileName[ MAX_PATH ];
 	char m_szPathID[ MAX_PATH ];
 
+#ifdef _WIN32
 	CRITICAL_SECTION m_CriticalSection;
+#else
+	pthread_mutex_t m_CriticalSection;
+#endif
 
 	char m_szDesktopFolderPath[ MAX_PATH ];
 

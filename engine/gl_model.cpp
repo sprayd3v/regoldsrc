@@ -1861,7 +1861,7 @@ void* Mod_LoadAllSkins( int numskins, daliasskintype_t* pskintype )
 			Q_memcpy(player_8bit_texels, (byte*)(pskintype + 1), s);
 		}
 
-		sprintf(name, "%s_%i", loadmodel->name, i);
+		snprintf(name, sizeof(name), "%s_%i", loadmodel->name, i);
 
 		pheader->gl_texturenum[i] = GL_LoadTexture(name, GLT_STUDIO, pheader->skinwidth, pheader->skinheight, skin, 1, 0, NULL);
 
@@ -1896,6 +1896,22 @@ void Mod_LoadAliasModel( model_t* mod, void* buffer )
 
 	if (version != ALIAS_VERSION)
 		Sys_Error("%s has wrong version number (%i should be %i)", mod->name, version, ALIAS_VERSION);
+
+	// Validate raw counts before they are used to size the hunk allocation.
+	// A corrupt model with negative or huge counts used to produce a bad size
+	// and an invalid Hunk_AllocName pointer, crashing on model precache.
+	{
+		const int rawNumtris = LittleLong(pinmodel->numtris);
+		const int rawNumverts = LittleLong(pinmodel->numverts);
+		const int rawNumframes = LittleLong(pinmodel->numframes);
+		if( rawNumtris <= 0 || rawNumtris > MAXALIASTRIS ||
+			rawNumverts <= 0 || rawNumverts > MAXALIASVERTS ||
+			rawNumframes < 1 || rawNumframes > MAXALIASFRAMES )
+		{
+			Sys_Error("Mod_LoadAliasModel: Model %s has invalid counts (tris=%d verts=%d frames=%d)",
+				mod->name, rawNumtris, rawNumverts, rawNumframes);
+		}
+	}
 
 	// allocate space for a working header, plus all the data except the frames,
 	// skin and group info
@@ -2049,6 +2065,12 @@ void* Mod_LoadSpriteFrame( void* pin, mspriteframe_t** ppframe, int framenum )
 
 	width = LittleLong(pinframe->width);
 	height = LittleLong(pinframe->height);
+
+	// Reject corrupt sprite frames before width*height is used to walk the
+	// input buffer or to allocate a GL texture.
+	if( width <= 0 || height <= 0 || width > 4096 || height > 4096 )
+		Sys_Error("Mod_LoadSpriteFrame: %s has invalid frame size %dx%d", loadmodel->name, width, height);
+
 	size = width * height;
 
 	pspriteframe = (mspriteframe_t*)Hunk_AllocName(sizeof(mspriteframe_t), loadname);
@@ -2145,6 +2167,9 @@ void* Mod_LoadSpriteGroup( void* pin, mspriteframe_t** ppframe, int framenum )
 	pingroup = (dspritegroup_t*)pin;
 	numframes = LittleLong(pingroup->numframes);
 
+	if( numframes < 1 || numframes > 10000 )
+		Sys_Error("Mod_LoadSpriteGroup: %s has invalid frame count %d", loadmodel->name, numframes);
+
 	pspritegroup = (mspritegroup_t*)Hunk_AllocName(sizeof(mspritegroup_t) + (numframes - 1) * sizeof(pspritegroup->frames[0]), loadname);
 
 	pspritegroup->numframes = numframes;
@@ -2200,9 +2225,25 @@ void Mod_LoadSpriteModel( model_t* mod, void* buffer )
 
 	numframes = LittleLong(pin->numframes);
 
-	count = 3 * (uint16)(pin[1].ident) + 2;
-	
-	psprite = (msprite_t*)Hunk_AllocName(count + 8 * numframes + 28, loadname);
+	// Validate before using numframes to size the hunk allocation. A corrupt
+	// sprite used to produce an undersized block and overwrite the next hunk
+	// header, which corrupted the cache list and crashed during precache.
+	if( numframes < 1 || numframes > 10000 )
+		Sys_Error("Mod_LoadSpriteModel: Invalid # of frames: %d\n", numframes);
+
+	count = 3 * (int)(uint16)(pin[1].ident) + 2;
+
+	if( count < 2 || count > 256 * 3 + 2 )
+		Sys_Error("Mod_LoadSpriteModel: %s has invalid palette size %d", mod->name, count);
+
+	// The frame descriptor size differs between 32-bit and 64-bit builds.
+	// Derive the layout from sizeof instead of the old hardcoded 8/28 values.
+	{
+		const int framesSize = static_cast<int>( sizeof( mspriteframedesc_t ) ) * numframes;
+		const int headerSize = static_cast<int>( sizeof( msprite_t ) - sizeof( mspriteframedesc_t ) );
+
+		psprite = (msprite_t*)Hunk_AllocName(headerSize + framesSize + count + 16, loadname);
+	}
 	mod->cache.data = psprite;
 
 	psprite->type = LittleLong(pin->type);
@@ -2223,17 +2264,15 @@ void Mod_LoadSpriteModel( model_t* mod, void* buffer )
 	mod->mins[2] = -psprite->maxheight / 2;
 	mod->maxs[2] = psprite->maxheight / 2;
 
-	psprite->paloffset = 8 * numframes + 30;
+	psprite->paloffset = static_cast<int>( sizeof( msprite_t ) - sizeof( mspriteframedesc_t ) ) +
+		static_cast<int>( sizeof( mspriteframedesc_t ) ) * numframes + sizeof( short );
 	pspritepal = (byte*)&psprite->frames[numframes];
 
-	Q_memcpy(&psprite->frames[numframes], (char*)&pin[1].ident + 2, count);
+	Q_memcpy(pspritepal, (char*)&pin[1].ident + 2, count);
 
 	//
 	// load the frames
 	//
-	if (numframes < 1)
-		Sys_Error("Mod_LoadSpriteModel: Invalid # of frames: %d\n", numframes);
-
 	mod->numframes = numframes;
 	mod->flags = 0;
 

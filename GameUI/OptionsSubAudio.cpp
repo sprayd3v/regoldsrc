@@ -22,7 +22,7 @@ COptionsSubAudio::COptionsSubAudio( vgui2::Panel* parent )
 
 	m_pSoundQualityCombo->SetInitialItem( engine->pfnGetCvarFloat( "hisound" ) ? 0 : 1 );
 
-	LoadControlSettings( "Resource\\OptionsSubAudio.res" );
+	LoadControlSettings( "resource/OptionsSubAudio.res" );
 
 	if( ModInfo().IsMultiplayerOnly() )
 	{

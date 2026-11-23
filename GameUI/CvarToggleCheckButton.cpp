@@ -59,11 +59,16 @@ void CCvarToggleCheckButton::OnButtonChecked()
 void CCvarToggleCheckButton::ApplyChanges()
 {
 	m_bStartValue = IsSelected();
-	engine->Cvar_SetValue( m_pszCvarName, m_bStartValue ? 1 : 0 );
+
+	if( m_pszCvarName )
+		engine->Cvar_SetValue( m_pszCvarName, m_bStartValue ? 1 : 0 );
 }
 
 void CCvarToggleCheckButton::Reset()
 {
+	if( !m_pszCvarName )
+		return;
+
 	m_bStartValue = engine->pfnGetCvarFloat( m_pszCvarName ) > 0;
 	SetSelected( m_bStartValue );
 }

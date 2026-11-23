@@ -9,10 +9,6 @@
 #include "vgui/IPanel.h"
 
 IKeyValues *g_pKeyValues;
-IKeyValues *keyvalues() // For tier1
-{
-	return g_pKeyValues;
-}
 
 namespace vgui2
 {
@@ -20,7 +16,7 @@ namespace vgui2
 //-----------------------------------------------------------------------------
 // Purpose: finds a particular interface in the factory set
 //-----------------------------------------------------------------------------
-IBaseInterface *InitializeInterface( const char *interfaceName, CreateInterfaceFn *factoryList, int numFactories )
+static IBaseInterface *InitializeInterface( const char *interfaceName, CreateInterfaceFn *factoryList, int numFactories )
 {
 	IBaseInterface *retval;
 
@@ -41,7 +37,6 @@ IBaseInterface *InitializeInterface( const char *interfaceName, CreateInterfaceF
 	return nullptr;
 }
 
-ISurface *g_pSurface = NULL;
 IFileSystem *g_pFileSystem = NULL;
 ILocalize *g_pLocalize = NULL;
 IPanel *g_pIPanel = NULL;

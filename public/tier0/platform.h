@@ -295,6 +295,29 @@ typedef void * HINSTANCE;
 	#define SELECTANY __declspec(selectany)
 #elif POSIX
 	#define SELECTANY __attribute__((weak))
+
+	// MSVC-style case-insensitive string helpers used throughout GoldSrc.
+	#include <strings.h>
+	#ifndef stricmp
+	#define stricmp strcasecmp
+	#endif
+	#ifndef _stricmp
+	#define _stricmp strcasecmp
+	#endif
+	#ifndef strnicmp
+	#define strnicmp strncasecmp
+	#endif
+	#ifndef _strnicmp
+	#define _strnicmp strncasecmp
+	#endif
+
+	// MSVC intrinsics used by the shared GameUI/client code.
+	#ifndef __max
+	#define __max( a, b ) ( ( ( a ) > ( b ) ) ? ( a ) : ( b ) )
+	#endif
+	#ifndef __min
+	#define __min( a, b ) ( ( ( a ) < ( b ) ) ? ( a ) : ( b ) )
+	#endif
 #else
 	#define SELECTANY static
 #endif

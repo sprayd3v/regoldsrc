@@ -332,8 +332,8 @@ void CCareerGame::Create()
 	//TODO: implement - Solokiller
 	if( !TheCareerGame )
 	{
-		vgui2::scheme()->LoadSchemeFromFile( "Resource/CareerScheme.res", "CareerScheme" );
-		vgui2::scheme()->LoadSchemeFromFile( "Resource/CareerBoxScheme.res", "CareerBoxScheme" );
+		vgui2::scheme()->LoadSchemeFromFile( "resource/CareerScheme.res", "CareerScheme" );
+		vgui2::scheme()->LoadSchemeFromFile( "resource/CareerBoxScheme.res", "CareerBoxScheme" );
 		//engine->pfnHookUserMsg( "CZCareer", __MsgFunc_CZCareer );
 	}
 

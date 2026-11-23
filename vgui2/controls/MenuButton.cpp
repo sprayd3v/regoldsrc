@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -234,8 +234,8 @@ void MenuButton::OnCursorEntered()
 	// post a message to the parent menu.
 	// forward the message on to the parent of this menu.
 	KeyValues *msg = new KeyValues ("CursorEnteredMenuButton");
-	// tell the parent this menuitem is the one that was entered so it can open the menu if it wants
-	msg->SetInt("VPanel", GetVPanel());
+	// VPANEL is pointer-sized on Android arm64; SetInt would truncate it.
+	msg->SetUint64("VPanel", static_cast<uint64>( GetVPanel() ));
 	ivgui()->PostMessage(GetVParent(), msg, NULL_HANDLE);
 }
 

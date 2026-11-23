@@ -46,6 +46,9 @@ typedef int32_t   LONG;
 // NOTE: the engine's own tier0/basetypes.h defines ULONG as `unsigned long`
 // (which is 64-bit on aarch64). Keep in sync to avoid a conflicting typedef.
 typedef unsigned long ULONG;
+#ifndef _HEAPOK
+#define _HEAPOK 0
+#endif
 typedef int       BOOL;
 typedef unsigned int UINT;
 typedef void*     HANDLE;
@@ -61,6 +64,7 @@ typedef void*     LPVOID;
 typedef const void* LPCVOID;
 typedef char      CHAR;
 typedef char*     LPSTR;
+typedef char*     PCHAR;
 typedef const char* LPCSTR;
 typedef unsigned char* LPBYTE;
 typedef uint64_t  UINT64;
@@ -95,11 +99,23 @@ typedef wchar_t   TCHAR;
 // MSVC runtime helpers with POSIX equivalents
 #ifndef _unlink
 #define _unlink unlink
-#define _stricmp strcasecmp
-#define _strnicmp strncasecmp
-#define _strdup strdup
-typedef char* HPSTR;
 #endif
+#ifndef _stricmp
+#define _stricmp strcasecmp
+#endif
+#ifndef _strnicmp
+#define _strnicmp strncasecmp
+#endif
+#ifndef _strdup
+#define _strdup strdup
+#endif
+#ifndef _atoi64
+#define _atoi64 atoll
+#endif
+#ifndef _chmod
+#define _chmod chmod
+#endif
+typedef char* HPSTR;
 static inline void _splitpath(const char* path, char* drive, char* dir, char* fname, char* ext)
 {
 	if (drive) drive[0] = '\0';
@@ -268,10 +284,20 @@ typedef struct GUID_s
 	uint8_t  Data4[8];
 } GUID;
 
-// GDI-style geometry / DIB structures. The engine only needs these as types;
-// RECT/POINT match the field order used by common/port.h so the typedefs agree.
-typedef struct POINT_s { int x; int y; } POINT;
+// GDI-style geometry / DIB structures. Use the same tag as the engine's
+// APIProxy.h so POINT* and struct tagPOINT* are the identical type.
+#ifndef REGOLDSRC_TAGPOINT_DEFINED
+#define REGOLDSRC_TAGPOINT_DEFINED
+typedef struct tagPOINT { int x; int y; } POINT;
+#endif
 typedef struct RECT_s { int left, right, top, bottom; } RECT;
+
+typedef struct tagRGBTRIPLE
+{
+	BYTE rgbtBlue;
+	BYTE rgbtGreen;
+	BYTE rgbtRed;
+} RGBTRIPLE;
 
 // Minimal GDI rectangle helpers used by the VGUI surface code.
 static inline BOOL IntersectRect(RECT* dst, const RECT* a, const RECT* b)
@@ -456,7 +482,8 @@ static inline BOOL TextOutA(HDC, int, int, LPCSTR, int) { return FALSE; }
 
 #define CreateFont  CreateFontA
 #define GetTextMetrics GetTextMetricsA
-#define GetCharABCWidths GetCharABCWidthsA
+// Do not remap GetCharABCWidths: VGUI font classes use that name for their own
+// method, and remapping it would produce a mismatched C++ symbol.
 
 // ---------------------------------------------------------------------------
 // Critical sections -> pthread recursive mutex

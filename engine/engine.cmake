@@ -23,7 +23,8 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"download.cpp"
 		"bitmap_win.cpp"
 		"buildnum.cpp"
-		"cd.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:cd.cpp>"
+		"$<$<BOOL:${ANDROID}>:cd_stub.cpp>"
 		"cdll_exp.cpp"
 		"cdll_int.cpp"
 		"chase.cpp"
@@ -98,7 +99,7 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"sys_getmodes.cpp"
 		"sys_sdlwind.cpp"
 		"textures.cpp"
-		"thread.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:thread.cpp>"
 		"tmessage.cpp"
 		"traceinit.cpp"
 		"vgui2/BaseUISurface.cpp"
@@ -107,9 +108,9 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"vgui2/FontTextureCache.cpp"
 		"vgui2/text_draw.cpp"
 		"vgui_EngineSurface.cpp"
-		"VGUI_EngineSurfaceWrap.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:VGUI_EngineSurfaceWrap.cpp>"
 		"vgui_int.cpp"
-		"vgui_intwrap.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:vgui_intwrap.cpp>"
 		"vgui_intwrap2.cpp"
 		"view.cpp"
 		"voice.cpp"
@@ -133,7 +134,7 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"sv_pmove.cpp"
 		"$<${HL25_WEBM_PLAYER}:webm_video.cpp>"
 
-		"engine.rc"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:engine.rc>"
 	)
 END_SRC( ENGINE_SOURCE_FILES "Source Files" )
 
@@ -383,7 +384,7 @@ function( add_engine )
 	set( IS_HW $<BOOL:${ARGS_HW}> )
 	set( IS_SW $<BOOL:${ARGS_SW}> )
 
-	add_library( ${ARGS_TARGET} SHARED ${ENGINE_SOURCE_FILES} ${ENGINE_HEADER_FILES} $<${IS_HW}:${ENGINE_HW_SOURCE_FILES}> $<${IS_HW}:${ENGINE_HW_HEADER_FILES}> $<${IS_SW}:${ENGINE_SW_SOURCE_FILES}> $<${IS_SW}:${ENGINE_SW_HEADER_FILES}> )
+	add_library( ${ARGS_TARGET} ${REGOLDSRC_LIB_TYPE} ${ENGINE_SOURCE_FILES} ${ENGINE_HEADER_FILES} $<${IS_HW}:${ENGINE_HW_SOURCE_FILES}> $<${IS_HW}:${ENGINE_HW_HEADER_FILES}> $<${IS_SW}:${ENGINE_SW_SOURCE_FILES}> $<${IS_SW}:${ENGINE_SW_HEADER_FILES}> )
 	install_library( TARGET ${ARGS_TARGET} INSTALL_DEST "${GAMEDIR}" )
 	set_property( TARGET ${ARGS_TARGET} PROPERTY FOLDER "Engine Libraries" )
 

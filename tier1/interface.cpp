@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -32,8 +32,9 @@
 #include "tier0/dbg.h"
 #ifdef _WIN32
 #include <direct.h> // getcwd
-#elif _LINUX
+#elif defined(_LINUX) || defined(LINUX) || defined(__ANDROID__)
 #define _getcwd getcwd
+#include <unistd.h>
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!

@@ -1,6 +1,11 @@
 #include "winheaders.h"
 
+#ifndef _WIN32
+#include "bitmap_posix.h"
+#endif
+
 #include <FileSystem.h>
+#include <android_support.h>
 #include <UtlBuffer.h>
 #include <UtlRBTree.h>
 #include <UtlSymbol.h>
@@ -269,10 +274,14 @@ COptionsSubMultiplayer::COptionsSubMultiplayer( vgui2::Panel* parent )
 	m_displayedCrosshairColorGreen = -1;
 	m_displayedCrosshairColorBlue = -1;
 
-	if( !stricmp( gEngfuncs.pfnGetGameDirectory(), "czero" ) ||
-		!stricmp( gEngfuncs.pfnGetGameDirectory(), "terror" ) ||
-		!stricmp( gEngfuncs.pfnGetGameDirectory(), "cstrike" ) ||
-		!stricmp( gEngfuncs.pfnGetGameDirectory(), "cstrike_beta" ) )
+	const char* pszGameDirectory = gEngfuncs.pfnGetGameDirectory();
+	const bool bIsCounterStrike = pszGameDirectory &&
+		( !stricmp( pszGameDirectory, "czero" ) ||
+		  !stricmp( pszGameDirectory, "terror" ) ||
+		  !stricmp( pszGameDirectory, "cstrike" ) ||
+		  !stricmp( pszGameDirectory, "cstrike_beta" ) );
+
+	if( bIsCounterStrike )
 	{
 		m_displayedCrosshairColorGreen = 250;
 		m_displayedCrosshairColorBlue = 50;
@@ -297,7 +306,7 @@ COptionsSubMultiplayer::COptionsSubMultiplayer( vgui2::Panel* parent )
 	m_nLogoG = 255;
 	m_nLogoB = 255;
 
-	LoadControlSettings( "Resource/OptionsSubMultiplayer.res" );
+	LoadControlSettings( "resource/OptionsSubMultiplayer.res" );
 
 	if( ModInfo().NoModels() )
 	{
@@ -380,15 +389,15 @@ void COptionsSubMultiplayer::OnApplyChanges()
 
 	auto pszItem = m_pColorList->GetActiveItemCommand();
 
-	if( pszItem && *pszItem )
+	if( pszItem && *pszItem && !strncmp( pszItem, "cl_logocolor ", 13 ) )
 	{
-		auto pszFileName = pszItem + strlen( "cl_logocolor " );
+		auto pszFileName = pszItem + 13;
 		char cmd[ 512 ];
 		snprintf( cmd, ARRAYSIZE( cmd ) - 1, "cl_logofile %s\n", m_LogoName );
 		engine->pfnClientCmd( cmd );
 
 		char infile[ 256 ];
-		sprintf( infile, "logos/%s.tga", m_LogoName );
+		snprintf( infile, sizeof( infile ), "logos/%s.tga", m_LogoName );
 
 		if( vgui2::filesystem()->FileExists( infile ) )
 		{
@@ -415,19 +424,23 @@ void COptionsSubMultiplayer::OnApplyChanges()
 
 		if( hFile )
 		{
-			auto uiSize = vgui2::filesystem()->Size( hFile );
+			const int uiSize = static_cast<int>( vgui2::filesystem()->Size( hFile ) );
 
-			BITMAPFILEHEADER bmfHeader;
+			BITMAPFILEHEADER bmfHeader = {};
 
-			vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), hFile );
-
-			if( bmfHeader.bfType == DIB_HEADER_MARKER )
+			if( uiSize > static_cast<int>( sizeof( bmfHeader ) ) &&
+				vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), hFile ) ==
+					static_cast<int>( sizeof( bmfHeader ) ) &&
+				bmfHeader.bfType == DIB_HEADER_MARKER )
 			{
-				auto uiBufSize = uiSize - sizeof( bmfHeader );
-				auto pBuffer = malloc( uiBufSize );
-				vgui2::filesystem()->Read( pBuffer, uiBufSize, hFile );
-				UpdateLogoWAD( pBuffer, r, g, b );
-				free( pBuffer );
+				const int uiBufSize = uiSize - static_cast<int>( sizeof( bmfHeader ) );
+				char* pBuffer = static_cast<char*>( malloc( uiBufSize ) );
+				if( pBuffer )
+				{
+					if( vgui2::filesystem()->Read( pBuffer, uiBufSize, hFile ) == uiBufSize )
+						UpdateLogoWAD( pBuffer, r, g, b );
+					free( pBuffer );
+				}
 			}
 
 			vgui2::filesystem()->Close( hFile );
@@ -447,11 +460,11 @@ void COptionsSubMultiplayer::InitModelList( CLabeledCommandComboBox* cb )
 	currentmodel[ 0 ] = '\0';
 
 	if( pszModel )
-		strcpy( currentmodel, pszModel );
+		Q_strncpy( currentmodel, pszModel, sizeof( currentmodel ) );
 
 	char cmdstring[ 256 ];
 
-	FileFindHandle_t findHandle;
+	FileFindHandle_t findHandle = -1;
 	auto pszFileName = vgui2::filesystem()->FindFirst( "models/player/*.*", &findHandle );
 
 	int iInitialItem = 0;
@@ -476,8 +489,8 @@ void COptionsSubMultiplayer::InitModelList( CLabeledCommandComboBox* cb )
 		while( ( pszFileName = vgui2::filesystem()->FindNext( findHandle ) ) != nullptr );
 	}
 
-	//TODO: this can crash if FindFirst returned null - Solokiller
-	vgui2::filesystem()->FindClose( findHandle );
+	if( pszFileName )
+		vgui2::filesystem()->FindClose( findHandle );
 
 	cb->SetInitialItem( iInitialItem );
 }
@@ -487,6 +500,9 @@ void COptionsSubMultiplayer::RedrawCrosshairImage()
 	if( m_pCrosshairColorComboBox )
 	{
 		auto pItemData = m_pCrosshairColorComboBox->GetActiveItemUserData();
+		if( !pItemData )
+			return;
+
 		const int r = pItemData->GetInt( "red", 0 );
 		const int g = pItemData->GetInt( "green", 0 );
 		const int b = pItemData->GetInt( "blue", 0 );
@@ -602,29 +618,27 @@ void COptionsSubMultiplayer::InitCrosshairSizeList( CLabeledCommandComboBox* cb 
 		cb->AddItem( "#GameUI_Medium", "cl_crosshair_size medium" );
 		cb->AddItem( "#GameUI_Large", "cl_crosshair_size large" );
 
+		// The bundled Android client does not register the Counter-Strike
+		// crosshair cvars, so pfnGetCvarString can return null here. Never
+		// pass that to stricmp, and default to "auto" when it is missing.
 		auto pszSize = engine->pfnGetCvarString( "cl_crosshair_size" );
 
-		int iInitialItem;
+		int iInitialItem = 0;
 
-		if( pszSize || !stricmp( "auto", pszSize ) )
+		if( pszSize )
 		{
-			iInitialItem = 0;
-		}
-		if( !stricmp( "small", pszSize ) )
-		{
-			iInitialItem = 1;
-		}
-		if( !stricmp( "medium", pszSize ) )
-		{
-			iInitialItem = 2;
-		}
-		if( !stricmp( "large", pszSize ) )
-		{
-			iInitialItem = 3;
-		}
-		else
-		{
-			iInitialItem = 0;
+			if( !stricmp( pszSize, "small" ) )
+			{
+				iInitialItem = 1;
+			}
+			else if( !stricmp( pszSize, "medium" ) )
+			{
+				iInitialItem = 2;
+			}
+			else if( !stricmp( pszSize, "large" ) )
+			{
+				iInitialItem = 3;
+			}
 		}
 
 		cb->SetInitialItem( iInitialItem );
@@ -633,69 +647,83 @@ void COptionsSubMultiplayer::InitCrosshairSizeList( CLabeledCommandComboBox* cb 
 
 void COptionsSubMultiplayer::RemapPalette( char* filename, int topcolor, int bottomcolor )
 {
+	if( !filename || !*filename )
+		return;
+
 	char infile[ 256 ];
-	char outfile[ 256 ];
-
-	FileHandle_t file;
-	CUtlBuffer outbuffer( 20480, 20480 );
-
 	Q_snprintf( infile, sizeof( infile ), "models/player/%s/%s.bmp", filename, filename );
-	Q_strncpy( outfile, "models/player/remapped.bmp", sizeof( outfile ) );
 
-	file = vgui2::filesystem()->Open( infile, "rb" );
+	FileHandle_t file = vgui2::filesystem()->Open( infile, "rb" );
 	if( file == FILESYSTEM_INVALID_HANDLE )
 		return;
 
-	// Parse bitmap
-	BITMAPFILEHEADER bmfHeader;
-	DWORD dwBitsSize, dwFileSize;
-	LPBITMAPINFO lpbmi;
+	const int dwFileSize = static_cast<int>( vgui2::filesystem()->Size( file ) );
+	const int minSize = static_cast<int>( sizeof( BITMAPFILEHEADER ) +
+		sizeof( BITMAPINFOHEADER ) + 256 * sizeof( RGBQUAD ) );
 
-	dwFileSize = vgui2::filesystem()->Size( file );
-
-	vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), file );
-
-	outbuffer.Put( &bmfHeader, sizeof( bmfHeader ) );
-
-	if( bmfHeader.bfType == DIB_HEADER_MARKER )
+	BITMAPFILEHEADER bmfHeader = {};
+	if( dwFileSize < minSize || dwFileSize > 4 * 1024 * 1024 ||
+		vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), file ) !=
+			static_cast<int>( sizeof( bmfHeader ) ) ||
+		bmfHeader.bfType != DIB_HEADER_MARKER )
 	{
-		dwBitsSize = dwFileSize - sizeof( bmfHeader );
+		vgui2::filesystem()->Close( file );
+		return;
+	}
 
-		HGLOBAL hDIB = GlobalAlloc( GMEM_MOVEABLE | GMEM_ZEROINIT, dwBitsSize );
-		char *pDIB = ( LPSTR ) GlobalLock( ( HGLOBAL ) hDIB );
-		{
-			vgui2::filesystem()->Read( pDIB, dwBitsSize, file );
+	const int dwBitsSize = dwFileSize - static_cast<int>( sizeof( bmfHeader ) );
+	char* pDIB = static_cast<char*>( calloc( dwBitsSize, 1 ) );
+	if( !pDIB )
+	{
+		vgui2::filesystem()->Close( file );
+		return;
+	}
 
-			lpbmi = ( LPBITMAPINFO ) pDIB;
+	if( vgui2::filesystem()->Read( pDIB, dwBitsSize, file ) != dwBitsSize )
+	{
+		free( pDIB );
+		vgui2::filesystem()->Close( file );
+		return;
+	}
 
-	
-			//TODO: add a check for biClrUsed == 0 - Solokiller
-			//See https://msdn.microsoft.com/en-us/library/windows/desktop/dd183376(v=vs.85).aspx for why this is needed
-			// Remap palette
-			if( lpbmi->bmiHeader.biClrUsed > SUIT_HUE_END )
-				PaletteHueReplace( lpbmi->bmiColors, topcolor, SUIT_HUE_START, SUIT_HUE_END );
-			
-			if( lpbmi->bmiHeader.biClrUsed > PLATE_HUE_END )
-				PaletteHueReplace( lpbmi->bmiColors, bottomcolor, PLATE_HUE_START, PLATE_HUE_END );
+	LPBITMAPINFO lpbmi = reinterpret_cast<LPBITMAPINFO>( pDIB );
+	if( lpbmi->bmiHeader.biSize < sizeof( BITMAPINFOHEADER ) ||
+		lpbmi->bmiHeader.biBitCount != 8 ||
+		lpbmi->bmiHeader.biWidth <= 0 || lpbmi->bmiHeader.biHeight == 0 )
+	{
+		free( pDIB );
+		vgui2::filesystem()->Close( file );
+		return;
+	}
 
-			outbuffer.Put( pDIB, dwBitsSize );
-		}
+	// A missing biClrUsed means a full 256-entry palette.
+	const int colors = lpbmi->bmiHeader.biClrUsed ?
+		static_cast<int>( lpbmi->bmiHeader.biClrUsed ) : 256;
 
-		GlobalUnlock( hDIB );
-		GlobalFree( ( HGLOBAL ) hDIB );
+	if( colors > 256 )
+	{
+		PaletteHueReplace( lpbmi->bmiColors, topcolor, SUIT_HUE_START, SUIT_HUE_END );
+		PaletteHueReplace( lpbmi->bmiColors, bottomcolor, PLATE_HUE_START, PLATE_HUE_END );
+	}
+	else if( colors > PLATE_HUE_END )
+	{
+		PaletteHueReplace( lpbmi->bmiColors, bottomcolor, PLATE_HUE_START, PLATE_HUE_END );
 	}
 
 	vgui2::filesystem()->Close( file );
 
+	const char* outfile = "models/player/remapped.bmp";
 	vgui2::filesystem()->RemoveFile( outfile, "GAMECONFIG" );
-
 	vgui2::filesystem()->CreateDirHierarchy( "models/player", "GAMECONFIG" );
 	file = vgui2::filesystem()->Open( outfile, "wb", "GAMECONFIG" );
 	if( file != FILESYSTEM_INVALID_HANDLE )
 	{
-		vgui2::filesystem()->Write( outbuffer.Base(), outbuffer.TellPut(), file );
+		vgui2::filesystem()->Write( &bmfHeader, sizeof( bmfHeader ), file );
+		vgui2::filesystem()->Write( pDIB, dwBitsSize, file );
 		vgui2::filesystem()->Close( file );
 	}
+
+	free( pDIB );
 }
 
 void COptionsSubMultiplayer::RemapModel()
@@ -741,57 +769,85 @@ void COptionsSubMultiplayer::ColorForName( const char* pszColorName, int& r, int
 
 void COptionsSubMultiplayer::RemapLogoPalette( char* filename, int r, int g, int b )
 {
-	CUtlBuffer outbuffer( 20480, 20480 );
+	if( !filename || !*filename )
+		return;
 
 	char infile[ 256 ];
-	sprintf( infile, "logos/%s.bmp", filename );
+	snprintf( infile, sizeof( infile ), "logos/%s.bmp", filename );
 
 	auto hInFile = vgui2::filesystem()->Open( infile, "rb" );
+	if( !hInFile )
+		return;
 
-	if( hInFile )
+	const int uiSize = static_cast<int>( vgui2::filesystem()->Size( hInFile ) );
+	const int minSize = static_cast<int>( sizeof( BITMAPFILEHEADER ) +
+		sizeof( BITMAPINFOHEADER ) + 256 * sizeof( RGBQUAD ) );
+
+	if( uiSize < minSize || uiSize > 4 * 1024 * 1024 )
 	{
-		const auto uiSize = vgui2::filesystem()->Size( hInFile );
-
-		BITMAPFILEHEADER bmfHeader;
-		vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), hInFile );
-		outbuffer.Put( &bmfHeader, sizeof( bmfHeader ) );
-
-		if( bmfHeader.bfType == DIB_HEADER_MARKER )
-		{
-			const auto uiBufferSize = uiSize - sizeof( bmfHeader );
-			auto pBuffer = malloc( uiBufferSize );
-			vgui2::filesystem()->Read( pBuffer, uiBufferSize, hInFile );
-
-			auto pInfo = reinterpret_cast<BITMAPINFO*>( pBuffer );
-
-			pInfo->bmiHeader.biClrUsed = 256;
-
-			auto pColor = pInfo->bmiColors;
-
-			for( int i = 0; i < 256; ++i, ++pColor )
-			{
-				pColor->rgbRed = static_cast<int>( i * ( r / 255.0 ) );
-				pColor->rgbGreen = static_cast<int>( i * ( g / 255.0 ) );
-				pColor->rgbBlue = static_cast<int>( i * ( b / 255.0 ) );
-			}
-
-			outbuffer.Put( pBuffer, uiBufferSize );
-			free( pBuffer );
-		}
 		vgui2::filesystem()->Close( hInFile );
-
-		char outfile[ 256 ] = "logos/remapped.bmp";
-
-		vgui2::filesystem()->RemoveFile( outfile, "GAMECONFIG" );
-		vgui2::filesystem()->CreateDirHierarchy( "logos", "GAMECONFIG" );
-		auto hOutFile = vgui2::filesystem()->Open( outfile, "wb", "GAMECONFIG" );
-
-		if( hOutFile )
-		{
-			vgui2::filesystem()->Write( outbuffer.Base(), outbuffer.TellPut(), hOutFile );
-			vgui2::filesystem()->Close( hOutFile );
-		}
+		return;
 	}
+
+	BITMAPFILEHEADER bmfHeader = {};
+	if( vgui2::filesystem()->Read( &bmfHeader, sizeof( bmfHeader ), hInFile ) !=
+			static_cast<int>( sizeof( bmfHeader ) ) ||
+		bmfHeader.bfType != DIB_HEADER_MARKER )
+	{
+		vgui2::filesystem()->Close( hInFile );
+		return;
+	}
+
+	const int uiBufferSize = uiSize - static_cast<int>( sizeof( bmfHeader ) );
+	char* pBuffer = static_cast<char*>( malloc( uiBufferSize ) );
+	if( !pBuffer )
+	{
+		vgui2::filesystem()->Close( hInFile );
+		return;
+	}
+
+	if( vgui2::filesystem()->Read( pBuffer, uiBufferSize, hInFile ) != uiBufferSize )
+	{
+		free( pBuffer );
+		vgui2::filesystem()->Close( hInFile );
+		return;
+	}
+
+	BITMAPINFO* pInfo = reinterpret_cast<BITMAPINFO*>( pBuffer );
+	if( pInfo->bmiHeader.biSize < sizeof( BITMAPINFOHEADER ) ||
+		pInfo->bmiHeader.biBitCount != 8 ||
+		pInfo->bmiHeader.biWidth <= 0 || pInfo->bmiHeader.biHeight == 0 )
+	{
+		free( pBuffer );
+		vgui2::filesystem()->Close( hInFile );
+		return;
+	}
+
+	pInfo->bmiHeader.biClrUsed = 256;
+
+	auto pColor = pInfo->bmiColors;
+	for( int i = 0; i < 256; ++i, ++pColor )
+	{
+		pColor->rgbRed = static_cast<int>( i * ( r / 255.0 ) );
+		pColor->rgbGreen = static_cast<int>( i * ( g / 255.0 ) );
+		pColor->rgbBlue = static_cast<int>( i * ( b / 255.0 ) );
+	}
+
+	vgui2::filesystem()->Close( hInFile );
+
+	const char* outfile = "logos/remapped.bmp";
+	vgui2::filesystem()->RemoveFile( outfile, "GAMECONFIG" );
+	vgui2::filesystem()->CreateDirHierarchy( "logos", "GAMECONFIG" );
+	auto hOutFile = vgui2::filesystem()->Open( outfile, "wb", "GAMECONFIG" );
+
+	if( hOutFile )
+	{
+		vgui2::filesystem()->Write( &bmfHeader, sizeof( bmfHeader ), hOutFile );
+		vgui2::filesystem()->Write( pBuffer, uiBufferSize, hOutFile );
+		vgui2::filesystem()->Close( hOutFile );
+	}
+
+	free( pBuffer );
 }
 
 void COptionsSubMultiplayer::RemapLogo()
@@ -803,11 +859,11 @@ void COptionsSubMultiplayer::RemapLogo()
 		return;
 
 	char texture[ 256 ];
-	sprintf( texture, "logos/%s.tga", logoname );
+	snprintf( texture, sizeof( texture ), "logos/%s.tga", logoname );
 
 	if( vgui2::filesystem()->FileExists( texture ) )
 	{
-		sprintf( texture, "logos/%s", logoname );
+		snprintf( texture, sizeof( texture ), "logos/%s", logoname );
 		m_pColorList->SetEnabled( false );
 		m_pLogoImage->setTexture( texture );
 		return;
@@ -817,10 +873,10 @@ void COptionsSubMultiplayer::RemapLogo()
 
 	auto pszItem = m_pColorList->GetActiveItemCommand();
 
-	if( !pszItem || !( *pszItem ) )
+	if( !pszItem || strncmp( pszItem, "cl_logocolor ", 13 ) )
 		return;
 
-	auto pszFileName = pszItem + strlen( "cl_logocolor " );
+	auto pszFileName = pszItem + 13;
 
 	int r = 0, g = 0, b = 0;
 
@@ -879,10 +935,12 @@ void COptionsSubMultiplayer::InitLogoList( CLabeledCommandComboBox* cb )
 	CUtlRBTree<CUtlSymbol, short> treeMapNames( &CaselessStringLessThan );
 
 	auto logofile = engine->pfnGetCvarString( "cl_logofile" );
+	Android_Log( 4, "OptionsMP: cl_logofile=%p '%s'",
+		(const void*)logofile, logofile ? logofile : "(null)" );
 
 	char directory[ 512 ] = "logos/*.bmp";
 
-	FileFindHandle_t fh;
+	FileFindHandle_t fh = -1;
 	auto pszFileName = vgui2::filesystem()->FindFirst( directory, &fh );
 
 	if( pszFileName )
@@ -893,7 +951,7 @@ void COptionsSubMultiplayer::InitLogoList( CLabeledCommandComboBox* cb )
 		{
 			if( stricmp( pszFileName, "remapped.bmp" ) && *pszFileName != '.' && *pszFileName )
 			{
-				strcpy( filename, pszFileName );
+				Q_strncpy( filename, pszFileName, sizeof( filename ) );
 
 				const auto uiFilenameLength = strlen( filename );
 
@@ -906,8 +964,8 @@ void COptionsSubMultiplayer::InitLogoList( CLabeledCommandComboBox* cb )
 		while( ( pszFileName = vgui2::filesystem()->FindNext( fh ) ) != nullptr );
 	}
 
-	//TODO: this can crash if FindFirst returned null - Solokiller
-	vgui2::filesystem()->FindClose( fh );
+	if( pszFileName )
+		vgui2::filesystem()->FindClose( fh );
 
 	int iItem = 0;
 
@@ -919,7 +977,9 @@ void COptionsSubMultiplayer::InitLogoList( CLabeledCommandComboBox* cb )
 
 		cb->AddItem( file.String(), "" );
 
-		if( !stricmp( file.String(), logofile ) )
+		// cl_logofile is not registered by the bundled HLSDK client on
+		// Android; stricmp with a null cvar string crashes here.
+		if( logofile && !stricmp( file.String(), logofile ) )
 			cb->SetInitialItem( iItem );
 
 		++iItem;

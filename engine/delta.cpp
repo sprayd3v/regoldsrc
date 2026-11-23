@@ -8,7 +8,9 @@ delta_definition_list_t* g_defs;
 delta_encoder_t* g_encoders;
 delta_registry_t* g_deltaregistry;
 
-#define DELTA_D_DEF(member) const_cast<char*>(#member), offsetof(delta_description_s, member)
+// fieldName is an inline char array; brace-initialize it from the string
+// literal instead of trying to assign a char* (MSVC allowed that extension).
+#define DELTA_D_DEF(member) { #member }, offsetof(delta_description_s, member)
 #define DELTA_DEF(structname, member) { const_cast<char*>(#member), offsetof(structname, member) }
 
 static delta_definition_t g_DeltaDataDefinition[] =

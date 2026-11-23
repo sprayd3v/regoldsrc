@@ -4,6 +4,7 @@
 #include "server.h"
 #include "host.h"
 #include "world.h"
+#include "../common/android_support.h"
 
 int SuckOutClassname(char* szInputStream, edict_t* pEdict);
 
@@ -327,6 +328,11 @@ int NUM_FOR_EDICT(const edict_t *e)
 
 	if (b < 0 || b >= sv.num_edicts)
 	{
+#ifdef __ANDROID__
+		Android_Log(6, "NUM_FOR_EDICT bad pointer: ptr=%p base=%p index=%d num=%d max=%d sizeof=%zu",
+			static_cast<const void*>(e), static_cast<const void*>(sv.edicts),
+			b, sv.num_edicts, sv.max_edicts, sizeof(edict_t));
+#endif
 		Sys_Error(__FUNCTION__ ": bad pointer");
 	}
 
@@ -480,7 +486,7 @@ edict_t* PEntityOfEntIndex(int iEntIndex)
 	return pEdict;
 }
 
-const char* SzFromIndex(int iString)
+const char* SzFromIndex(string_t iString)
 {
 	return (const char *)(pr_strings + iString);
 }
@@ -537,9 +543,11 @@ void CVarRegister(cvar_t *pCvar)
 	}
 }
 
-int AllocEngineString(const char *szValue)
+string_t AllocEngineString(const char *szValue)
 {
-	return ED_NewString(szValue) - pr_strings;
+	// On arm64 this difference is 64-bit; truncating it to int made every
+	// entity classname point into random memory during map spawn.
+	return static_cast<string_t>( ED_NewString( szValue ) - pr_strings );
 }
 
 void SaveSpawnParms(edict_t *pEdict)

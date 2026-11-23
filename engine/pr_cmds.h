@@ -43,7 +43,7 @@ edict_t* PVSFindEntities(edict_t* pplayer);
 void PF_makevectors_I(const float* rgflVector);
 edict_t* PF_Spawn_I(void);
 void PF_Remove_I(edict_t* ed);
-edict_t* CreateNamedEntity(int className);
+edict_t* CreateNamedEntity(string_t className);
 void PF_makestatic_I(edict_t* ent);
 int PF_checkbottom_I(edict_t* pEdict);
 int PF_droptofloor_I(edict_t* ent);

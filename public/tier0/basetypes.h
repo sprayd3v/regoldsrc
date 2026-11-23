@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -10,6 +10,9 @@
 
 #include "commonmacros.h"
 #include "wchartypes.h"
+
+#include <stdint.h>
+#include <type_traits>
 
 #include "tier0/valve_off.h"
 
@@ -57,10 +60,37 @@
 #define ExecuteOnce( x )			ExecuteNTimes( 1, x )
 
 
+namespace AlignValueImpl
+{
+	template <typename T, bool IsPointer>
+	struct Helper;
+
+	template <typename T>
+	struct Helper<T, true>
+	{
+		static T Align( T val, unsigned alignment )
+		{
+			return reinterpret_cast<T>( ( reinterpret_cast<uintptr_t>( val ) + alignment - 1 ) & ~(uintptr_t)( alignment - 1 ) );
+		}
+	};
+
+	template <typename T>
+	struct Helper<T, false>
+	{
+		static T Align( T val, unsigned alignment )
+		{
+			return static_cast<T>( ( static_cast<uintptr_t>( val ) + alignment - 1 ) & ~(uintptr_t)( alignment - 1 ) );
+		}
+	};
+}
+
 template <typename T>
 inline T AlignValue( T val, unsigned alignment )
 {
-	return (T)( ( (unsigned)val + alignment - 1 ) & ~( alignment - 1 ) );
+	// Use a wide enough integer type for pointers on arm64. The old
+	// unsigned cast truncated stack addresses and made file reads write
+	// to an invalid address.
+	return AlignValueImpl::Helper<T, std::is_pointer<T>::value>::Align( val, alignment );
 }
 
 

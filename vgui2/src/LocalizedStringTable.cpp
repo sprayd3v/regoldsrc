@@ -181,7 +181,10 @@ bool CLocalizedStringTable::AddFile( IFileSystem *fileSystem, const char *fileNa
 
 			key[ 0 ] = '\0';
 
-			Q_UCS2ToUTF8( keytoken, pszNext - pszData, key, ARRAYSIZE( key ) );
+			// ReadUnicodeToken returns uchar16 pointers, so pszNext - pszData is a
+			// code-unit count. Q_UCS2ToUTF8 expects bytes; passing the raw count
+			// truncated every localization key to half its length on Android.
+			Q_UCS2ToUTF8( keytoken, Q_strlen16( keytoken ) * sizeof( uchar16 ), key, sizeof( key ) );
 
 			if( !strnicmp( key, "//", 2 ) )
 			{
@@ -217,7 +220,10 @@ bool CLocalizedStringTable::AddFile( IFileSystem *fileSystem, const char *fileNa
 				{
 					char szLanguage[ 512 ];
 
-					Q_UCS2ToUTF8( valuetoken, ARRAYSIZE( valuetoken ), szLanguage, sizeof( szLanguage ) );
+					// Only convert the actual token, not the whole 2048-element buffer.
+					Q_UCS2ToUTF8( valuetoken,
+						Q_strlen16( valuetoken ) * sizeof( uchar16 ),
+						szLanguage, sizeof( szLanguage ) );
 					strncpy( m_szLanguage, szLanguage, ARRAYSIZE( m_szLanguage ) - 1 );
 				}
 				else if( !stricmp( key, "Tokens" ) )
@@ -654,8 +660,15 @@ void CLocalizedStringTable::ConstructString( wchar_t *unicodeOutput, int unicode
 
 void CLocalizedStringTable::ConstructString( wchar_t *unicodeOuput, int unicodeBufferSizeInBytes, wchar_t *formatString, int numFormatParameters, va_list argList )
 {
-	//This only works if callers only pass wchar_t* as varargs parameters.
-	auto ppszStrings = reinterpret_cast<const wchar_t**>( argList );
+	// Extract the varargs into an array; on non-Windows ABIs va_list cannot be
+	// reinterpreted as a pointer array.
+	const wchar_t **ppszStrings = nullptr;
+	if( numFormatParameters > 0 )
+	{
+		ppszStrings = new const wchar_t*[ numFormatParameters ];
+		for( int i = 0; i < numFormatParameters; ++i )
+			ppszStrings[ i ] = va_arg( argList, const wchar_t* );
+	}
 
 	auto bufSize = unicodeBufferSizeInBytes / sizeof( wchar_t );
 
@@ -694,7 +707,12 @@ void CLocalizedStringTable::ConstructString( wchar_t *unicodeOuput, int unicodeB
 		auto src = ppszStrings[ index ];
 
 		if( !src )
+		{
 			*pszDest = L'\0';
+			pszFormatArg += 3;
+			uiFmtLen -= 3;
+			continue;
+		}
 
 		auto uiArgLen = wcslen( src );
 
@@ -710,6 +728,8 @@ void CLocalizedStringTable::ConstructString( wchar_t *unicodeOuput, int unicodeB
 	}
 
 	*pszDest = L'\0';
+
+	delete[] ppszStrings;
 }
 
 bool CLocalizedStringTable::FastValueLessFunc( const fastvalue_t& lhs, const fastvalue_t& rhs )

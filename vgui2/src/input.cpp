@@ -80,7 +80,7 @@ void CInputWin32::SetMouseFocus( vgui2::VPANEL newMouseFocus )
 	if( pNewMouseFocus )
 	{
 		if( !pCtx->_mouseCapture ||
-			pCtx->_mouseCapture->HasParent( pCtx->_mouseCapture ) )
+			( pCtx->_mouseOver && pCtx->_mouseOver->HasParent( pCtx->_mouseCapture ) ) )
 		{
 			vgui2::g_pIVgui->PostMessage(
 				vgui2::VPanelToHandle( pCtx->_mouseOver ),
@@ -206,7 +206,7 @@ vgui2::HCursor CInputWin32::GetCursorOveride()
 
 bool CInputWin32::WasMouseReleased( vgui2::MouseCode code )
 {
-	return GetCurrentContext()->_mousePressed[ code ];
+	return GetCurrentContext()->_mouseReleased[ code ];
 }
 
 bool CInputWin32::WasKeyPressed( vgui2::KeyCode code )
@@ -776,7 +776,7 @@ void CInputWin32::ActivateInputContext( vgui2::HInputContext context )
 
 vgui2::VPANEL CInputWin32::GetMouseCapture()
 {
-	return vgui2::VPanelToHandle( m_DefaultInputContext._mouseCapture );
+	return vgui2::VPanelToHandle( GetCurrentContext()->_mouseCapture );
 }
 
 bool CInputWin32::IsChildOfModalPanel( vgui2::VPANEL panel )
@@ -828,7 +828,7 @@ CInputWin32::InputContext_t* CInputWin32::GetContext( vgui2::HInputContext conte
 	if( context == DEFAULT_INPUT_CONTEXT )
 		return &m_DefaultInputContext;
 	else
-		return &m_Contexts[ m_hContext ];
+		return &m_Contexts[ context ];
 }
 
 CInputWin32::InputContext_t* CInputWin32::GetCurrentContext()

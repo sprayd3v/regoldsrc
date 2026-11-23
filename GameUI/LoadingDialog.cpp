@@ -146,27 +146,27 @@ CLoadingDialog::CLoadingDialog( vgui2::Panel* parent )
 			friendlyFireColor
 		);
 
-		LoadControlSettings( "Resource/CareerLoadingDialog.res" );
+		LoadControlSettings( "resource/CareerLoadingDialog.res" );
 		m_pCareerMapDescLabel->SetVerticalScrollbar( false );
 	}
 	else if( engine->CheckParm( "-steam", nullptr ) || engine->CheckParm( "-showplatform", nullptr ) )
 	{
 		if( gameuifuncs->IsConnectedToVACSecureServer() )
 		{
-			LoadControlSettings( "Resource/LoadingDialogVAC.res" );
+			LoadControlSettings( "resource/LoadingDialogVAC.res" );
 			m_bShowingVACInfo = true;
 		}
 		else
 		{
-			LoadControlSettings( "Resource/LoadingDialog.res" );
+			LoadControlSettings( "resource/LoadingDialog.res" );
 		}
 	}
 	else
 	{
 		if( ModInfo().BShowSimpleLoadingDialog() )
-			LoadControlSettings( "Resource/LoadingDialogNoBannerSingle.res" );
+			LoadControlSettings( "resource/LoadingDialogNoBannerSingle.res" );
 		else
-			LoadControlSettings( "Resource/LoadingDialogNoBanner.res" );
+			LoadControlSettings( "resource/LoadingDialogNoBanner.res" );
 	}
 }
 
@@ -294,7 +294,7 @@ void CLoadingDialog::DisplayGenericError( const char* failureReason, const char*
 		return;
 	}
 
-	SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogError.res" );
+	SetupControlSettingsForErrorDisplay( "resource/LoadingDialogError.res" );
 
 	if( !extendedReason || !( *extendedReason ) )
 	{
@@ -339,7 +339,7 @@ void CLoadingDialog::DisplayGenericError( const char* failureReason, const char*
 
 void CLoadingDialog::DisplayVACBannedError()
 {
-	SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogErrorVACBanned.res" );
+	SetupControlSettingsForErrorDisplay( "resource/LoadingDialogErrorVACBanned.res" );
 	SetTitle( "#VAC_ConnectionRefusedTitle", true );
 
 	m_bShowingVACError = true;
@@ -347,7 +347,7 @@ void CLoadingDialog::DisplayVACBannedError()
 
 void CLoadingDialog::DisplayNoSteamConnectionError()
 {
-	SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogErrorNoSteamConnection.res" );
+	SetupControlSettingsForErrorDisplay( "resource/LoadingDialogErrorNoSteamConnection.res" );
 	m_bShowingVACError = true;
 }
 
@@ -356,13 +356,13 @@ void CLoadingDialog::DisplaySteamConnectionError( const char* username, ESteamLo
 	switch( steamLoginFailure )
 	{
 	case STEAMLOGINFAILURE_CONNECTIONLOST:
-		SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogConnectionLost.res" );
+		SetupControlSettingsForErrorDisplay( "resource/LoadingDialogConnectionLost.res" );
 		break;
 	case STEAMLOGINFAILURE_NOCONNECTION:
-		SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogErrorNoSteamConnection.res" );
+		SetupControlSettingsForErrorDisplay( "resource/LoadingDialogErrorNoSteamConnection.res" );
 		break;
 	case STEAMLOGINFAILURE_LOGGED_IN_ELSEWHERE:
-		SetupControlSettingsForErrorDisplay( "Resource/LoadingDialogErrorLoggedInElsewhere.res" );
+		SetupControlSettingsForErrorDisplay( "resource/LoadingDialogErrorLoggedInElsewhere.res" );
 		break;
 
 	default: break;
@@ -386,7 +386,7 @@ void CLoadingDialog::SetProgressPoint( int progressPoint )
 {
 	if( !m_bShowingVACInfo && gameuifuncs->IsConnectedToVACSecureServer() )
 	{
-		LoadControlSettings( "Resource/LoadingDialogVAC.res" );
+		LoadControlSettings( "resource/LoadingDialogVAC.res" );
 		m_bShowingVACInfo = true;
 	}
 
@@ -410,12 +410,12 @@ void CLoadingDialog::SetSecondaryProgress( float progress )
 
 		if( m_bShowingVACInfo || gameuifuncs->IsConnectedToVACSecureServer() )
 		{
-			LoadControlSettings( "Resource/LoadingDialogDualProgressVAC.res" );
+			LoadControlSettings( "resource/LoadingDialogDualProgressVAC.res" );
 			m_bShowingVACInfo = true;
 		}
 		else
 		{
-			LoadControlSettings( "Resource/LoadingDialogDualProgress.res" );
+			LoadControlSettings( "resource/LoadingDialogDualProgress.res" );
 		}
 
 		m_bShowingSecondaryProgress = true;
@@ -450,7 +450,7 @@ void CLoadingDialog::SetSecondaryProgressText( const char* statusText )
 void CLoadingDialog::SwitchToHttpDownloadDialog()
 {
 	m_isHttpDownloadDialog = true;
-	LoadControlSettings( "Resource/LoadingDialog.res" );
+	LoadControlSettings( "resource/LoadingDialog.res" );
 }
 
 void CLoadingDialog::SwitchToPausedCareerDialog()

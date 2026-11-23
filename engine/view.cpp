@@ -408,7 +408,11 @@ void V_RenderView(void)
 #if defined(GLQUAKE)
 		if (viewnum == 0 && r_refdef.onlyClientDraws)
 		{
+#ifdef __ANDROID__
+			qglClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
 			qglClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 			qglClear(GL_COLOR_BUFFER_BIT);
 		}
 #endif

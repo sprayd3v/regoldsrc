@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2001, Valve LLC, All rights reserved. ============
+//========= Copyright ï¿½ 1996-2001, Valve LLC, All rights reserved. ============
 //
 // Purpose: 
 //
@@ -17,6 +17,7 @@
 */
 
 #include <ctime>
+#include <vector>
 
 #include "quakedef.h"
 
@@ -3245,11 +3246,553 @@ static qboolean GlideIsValid( void )
 
 // TODO: need to get rid of this and use GLEW
 
+#ifdef __ANDROID__
+#include <android/log.h>
+
+static void* QGL_GetProcAddress( const char* name )
+{
+	void* proc = SDL_GL_GetProcAddress( name );
+	if( !proc )
+	{
+		// GLES1 does not export every desktop GL 1.1 entry point. Log the gaps
+		// so missing functions can be guarded instead of called through null.
+		__android_log_print( ANDROID_LOG_WARN, "regoldsrc", "missing GL proc: %s", name );
+	}
+	return proc;
+}
+
+#define GPA( procName )	reinterpret_cast<decltype( q##procName )>( QGL_GetProcAddress( #procName ) )
+
+#define MANUAL_GPA( procName ) QGL_GetProcAddress( #procName )
+#else
 #define GPA( procName )	reinterpret_cast<decltype( q##procName )>( SDL_GL_GetProcAddress( #procName ) )
 
 #define MANUAL_GPA( procName ) SDL_GL_GetProcAddress( #procName )
+#endif
 
 //#	define GPA( a ) SDL_GL_GetProcAddress( a )
+
+#ifdef __ANDROID__
+// OpenGL ES 1.x has no immediate mode (glBegin/glEnd, glVertex*, glTexCoord*,
+// glColor3*) and names its double-precision matrix entry points with an f
+// suffix.  The GoldSrc renderer and VGUI path still use the desktop entry
+// points, so provide a small compatibility layer on top of vertex arrays.
+
+typedef void ( APIENTRY * GLES1_OrthoFunc )( GLfloat, GLfloat, GLfloat, GLfloat, GLfloat, GLfloat );
+typedef void ( APIENTRY * GLES1_DepthRangeFunc )( GLfloat, GLfloat );
+typedef void ( APIENTRY * GLES1_ClearDepthFunc )( GLfloat );
+typedef void ( APIENTRY * GLES1_Color4fFunc )( GLfloat, GLfloat, GLfloat, GLfloat );
+typedef void ( APIENTRY * GLES1_Color4ubFunc )( GLubyte, GLubyte, GLubyte, GLubyte );
+typedef void ( APIENTRY * GLES1_Normal3fFunc )( GLfloat, GLfloat, GLfloat );
+typedef void ( APIENTRY * GLES1_DrawArraysFunc )( GLenum, GLint, GLsizei );
+typedef void ( APIENTRY * GLES1_TexImage2DFunc )( GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid* );
+
+static GLES1_TexImage2DFunc g_gles1_TexImage2D = NULL;
+static GLES1_OrthoFunc g_gles1_Orthof = NULL;
+static GLES1_OrthoFunc g_gles1_Frustumf = NULL;
+static GLES1_DepthRangeFunc g_gles1_DepthRangef = NULL;
+static GLES1_ClearDepthFunc g_gles1_ClearDepthf = NULL;
+static GLES1_Color4fFunc g_gles1_Color4f = NULL;
+static GLES1_Color4ubFunc g_gles1_Color4ub = NULL;
+static GLES1_Normal3fFunc g_gles1_Normal3f = NULL;
+static GLES1_DrawArraysFunc g_gles1_DrawArrays = NULL;
+
+static bool g_gles1_immediateActive = false;
+static GLenum g_gles1_immediateMode = GL_TRIANGLES;
+static GLfloat g_gles1_currentColor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+static GLfloat g_gles1_currentTexCoord[2] = { 0.0f, 0.0f };
+static GLfloat g_gles1_currentNormal[3] = { 0.0f, 0.0f, 1.0f };
+
+static std::vector<GLfloat> g_gles1_positions;
+static std::vector<GLfloat> g_gles1_colors;
+static std::vector<GLfloat> g_gles1_texCoords;
+static std::vector<GLfloat> g_gles1_normals;
+
+static void APIENTRY QGL_GLES1_Ortho( GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar )
+{
+	if( g_gles1_Orthof )
+		g_gles1_Orthof( (GLfloat)left, (GLfloat)right, (GLfloat)bottom, (GLfloat)top, (GLfloat)zNear, (GLfloat)zFar );
+}
+
+static void APIENTRY QGL_GLES1_Frustum( GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar )
+{
+	if( g_gles1_Frustumf )
+		g_gles1_Frustumf( (GLfloat)left, (GLfloat)right, (GLfloat)bottom, (GLfloat)top, (GLfloat)zNear, (GLfloat)zFar );
+}
+
+static void APIENTRY QGL_GLES1_DepthRange( GLclampd zNear, GLclampd zFar )
+{
+	if( g_gles1_DepthRangef )
+		g_gles1_DepthRangef( (GLfloat)zNear, (GLfloat)zFar );
+}
+
+static void APIENTRY QGL_GLES1_ClearDepth( GLclampd depth )
+{
+	if( g_gles1_ClearDepthf )
+		g_gles1_ClearDepthf( (GLfloat)depth );
+}
+
+// GLES1 has no glFogi/glFogiv; fog parameters are set through the float
+// entry points. Without this shim both pointers stay NULL after QGL_Init()
+// and the first underwater/user-fog frame calls through a NULL pointer.
+static void APIENTRY QGL_GLES1_Fogi( GLenum pname, GLint param )
+{
+	if( qglFogf )
+		qglFogf( pname, static_cast<GLfloat>( param ) );
+}
+
+static void APIENTRY QGL_GLES1_Fogiv( GLenum pname, const GLint* params )
+{
+	if( !qglFogfv || !params )
+		return;
+
+	GLfloat values[ 4 ];
+	const int count = ( pname == GL_FOG_COLOR ) ? 4 : 1;
+	for( int i = 0; i < count; ++i )
+		values[ i ] = static_cast<GLfloat>( params[ i ] );
+	qglFogfv( pname, values );
+}
+
+static void APIENTRY QGL_GLES1_DrawBufferNoop( GLenum mode )
+{
+	// GLES1 only has the default back buffer; front-buffer reads are unavailable.
+}
+
+static void APIENTRY QGL_GLES1_ReadBufferNoop( GLenum mode )
+{
+	// GLES1 only has the default back buffer; front-buffer reads are unavailable.
+}
+
+static void APIENTRY QGL_GLES1_PolygonModeNoop( GLenum face, GLenum mode )
+{
+	// GLES1 has no polygon mode; ignore wireframe requests.
+}
+
+static void QGL_GLES1_SaveArrayState( bool* vertexEnabled, bool* normalEnabled, bool* colorEnabled, bool* texCoordEnabled,
+	GLvoid** vertexPointer, GLvoid** normalPointer, GLvoid** colorPointer, GLvoid** texCoordPointer,
+	GLint* vertexSize, GLenum* vertexType, GLint* vertexStride,
+	GLenum* normalType, GLint* normalStride,
+	GLint* colorSize, GLenum* colorType, GLint* colorStride,
+	GLint* texCoordSize, GLenum* texCoordType, GLint* texCoordStride )
+{
+	*vertexEnabled = qglIsEnabled && qglIsEnabled( GL_VERTEX_ARRAY ) ? true : false;
+	*normalEnabled = qglIsEnabled && qglIsEnabled( GL_NORMAL_ARRAY ) ? true : false;
+	*colorEnabled = qglIsEnabled && qglIsEnabled( GL_COLOR_ARRAY ) ? true : false;
+	*texCoordEnabled = qglIsEnabled && qglIsEnabled( GL_TEXTURE_COORD_ARRAY ) ? true : false;
+
+	*vertexPointer = NULL;
+	*normalPointer = NULL;
+	*colorPointer = NULL;
+	*texCoordPointer = NULL;
+	if( qglGetPointerv )
+	{
+		qglGetPointerv( GL_VERTEX_ARRAY_POINTER, vertexPointer );
+		qglGetPointerv( GL_NORMAL_ARRAY_POINTER, normalPointer );
+		qglGetPointerv( GL_COLOR_ARRAY_POINTER, colorPointer );
+		qglGetPointerv( GL_TEXTURE_COORD_ARRAY_POINTER, texCoordPointer );
+	}
+
+	*vertexSize = 3; *vertexType = GL_FLOAT; *vertexStride = 0;
+	*normalType = GL_FLOAT; *normalStride = 0;
+	*colorSize = 4; *colorType = GL_FLOAT; *colorStride = 0;
+	*texCoordSize = 2; *texCoordType = GL_FLOAT; *texCoordStride = 0;
+	if( qglGetIntegerv )
+	{
+		qglGetIntegerv( GL_VERTEX_ARRAY_SIZE, vertexSize );
+		qglGetIntegerv( GL_VERTEX_ARRAY_TYPE, (GLint*)vertexType );
+		qglGetIntegerv( GL_VERTEX_ARRAY_STRIDE, vertexStride );
+		qglGetIntegerv( GL_NORMAL_ARRAY_TYPE, (GLint*)normalType );
+		qglGetIntegerv( GL_NORMAL_ARRAY_STRIDE, normalStride );
+		qglGetIntegerv( GL_COLOR_ARRAY_SIZE, colorSize );
+		qglGetIntegerv( GL_COLOR_ARRAY_TYPE, (GLint*)colorType );
+		qglGetIntegerv( GL_COLOR_ARRAY_STRIDE, colorStride );
+		qglGetIntegerv( GL_TEXTURE_COORD_ARRAY_SIZE, texCoordSize );
+		qglGetIntegerv( GL_TEXTURE_COORD_ARRAY_TYPE, (GLint*)texCoordType );
+		qglGetIntegerv( GL_TEXTURE_COORD_ARRAY_STRIDE, texCoordStride );
+	}
+}
+
+static void QGL_GLES1_RestoreArrayState( bool vertexEnabled, bool normalEnabled, bool colorEnabled, bool texCoordEnabled,
+	GLvoid* vertexPointer, GLvoid* normalPointer, GLvoid* colorPointer, GLvoid* texCoordPointer,
+	GLint vertexSize, GLenum vertexType, GLint vertexStride,
+	GLenum normalType, GLint normalStride,
+	GLint colorSize, GLenum colorType, GLint colorStride,
+	GLint texCoordSize, GLenum texCoordType, GLint texCoordStride )
+{
+	if( qglDisableClientState )
+	{
+		if( !vertexEnabled ) qglDisableClientState( GL_VERTEX_ARRAY );
+		if( !normalEnabled ) qglDisableClientState( GL_NORMAL_ARRAY );
+		if( !colorEnabled ) qglDisableClientState( GL_COLOR_ARRAY );
+		if( !texCoordEnabled ) qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
+	}
+	if( qglVertexPointer ) qglVertexPointer( vertexSize, vertexType, vertexStride, vertexPointer );
+	if( qglNormalPointer ) qglNormalPointer( normalType, normalStride, normalPointer );
+	if( qglColorPointer ) qglColorPointer( colorSize, colorType, colorStride, colorPointer );
+	if( qglTexCoordPointer ) qglTexCoordPointer( texCoordSize, texCoordType, texCoordStride, texCoordPointer );
+	if( qglEnableClientState )
+	{
+		if( vertexEnabled ) qglEnableClientState( GL_VERTEX_ARRAY );
+		if( normalEnabled ) qglEnableClientState( GL_NORMAL_ARRAY );
+		if( colorEnabled ) qglEnableClientState( GL_COLOR_ARRAY );
+		if( texCoordEnabled ) qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+	}
+}
+
+static void QGL_GLES1_FlushImmediate( void )
+{
+	if( !g_gles1_immediateActive || g_gles1_positions.empty() )
+	{
+		g_gles1_immediateActive = false;
+		g_gles1_positions.clear();
+		g_gles1_colors.clear();
+		g_gles1_texCoords.clear();
+		g_gles1_normals.clear();
+		return;
+	}
+
+	GLenum drawMode = g_gles1_immediateMode;
+	std::vector<GLfloat> positions;
+	std::vector<GLfloat> colors;
+	std::vector<GLfloat> texCoords;
+	std::vector<GLfloat> normals;
+
+	// Copy one source vertex into the emitted triangle arrays.
+	auto PushSourceVertex = [&]( size_t srcVertex )
+	{
+		const size_t v = srcVertex * 3;
+		// Positions/normals are vec3, but colors are RGBA vec4. Using v here
+		// rotated the channels of every quad vertex and made VGUI panels green
+		// and blue on GLES1 after the QUADS-to-triangles expansion.
+		const size_t c = srcVertex * 4;
+		const size_t t = srcVertex * 2;
+
+		positions.push_back( g_gles1_positions[v + 0] );
+		positions.push_back( g_gles1_positions[v + 1] );
+		positions.push_back( g_gles1_positions[v + 2] );
+		colors.push_back( g_gles1_colors[c + 0] );
+		colors.push_back( g_gles1_colors[c + 1] );
+		colors.push_back( g_gles1_colors[c + 2] );
+		colors.push_back( g_gles1_colors[c + 3] );
+		normals.push_back( g_gles1_normals[v + 0] );
+		normals.push_back( g_gles1_normals[v + 1] );
+		normals.push_back( g_gles1_normals[v + 2] );
+		texCoords.push_back( g_gles1_texCoords[t + 0] );
+		texCoords.push_back( g_gles1_texCoords[t + 1] );
+	};
+
+	if( g_gles1_immediateMode == GL_QUADS )
+	{
+		static const int quadOrder[6] = { 0, 1, 2, 0, 2, 3 };
+		const size_t vertexCount = g_gles1_positions.size() / 3;
+		for( size_t base = 0; base + 3 < vertexCount; base += 4 )
+		{
+			for( int i = 0; i < 6; i++ )
+				PushSourceVertex( base + quadOrder[i] );
+		}
+		drawMode = GL_TRIANGLES;
+	}
+	else if( g_gles1_immediateMode == GL_QUAD_STRIP )
+	{
+		// Quad strip vertices a,b,c,d form quads (a,b,d,c), then (c,d,f,e), ...
+		const size_t vertexCount = g_gles1_positions.size() / 3;
+		for( size_t base = 0; base + 3 < vertexCount; base += 2 )
+		{
+			PushSourceVertex( base + 0 );
+			PushSourceVertex( base + 1 );
+			PushSourceVertex( base + 3 );
+			PushSourceVertex( base + 0 );
+			PushSourceVertex( base + 3 );
+			PushSourceVertex( base + 2 );
+		}
+		drawMode = GL_TRIANGLES;
+	}
+	else if( g_gles1_immediateMode == GL_POLYGON )
+	{
+		// GoldSource polygons are convex; a triangle fan is equivalent.
+		drawMode = GL_TRIANGLE_FAN;
+	}
+	else
+	{
+		positions = g_gles1_positions;
+		colors = g_gles1_colors;
+		texCoords = g_gles1_texCoords;
+		normals = g_gles1_normals;
+	}
+
+	const GLsizei vertexCount = (GLsizei)( positions.size() / 3 );
+	if( vertexCount > 0 && qglEnableClientState && qglVertexPointer )
+	{
+		bool vertexEnabled, normalEnabled, colorEnabled, texCoordEnabled;
+		GLvoid *vertexPointer, *normalPointer, *colorPointer, *texCoordPointer;
+		GLint vertexSize, vertexStride, normalStride, colorSize, colorStride, texCoordSize, texCoordStride;
+		GLenum vertexType, normalType, colorType, texCoordType;
+
+		QGL_GLES1_SaveArrayState( &vertexEnabled, &normalEnabled, &colorEnabled, &texCoordEnabled,
+			&vertexPointer, &normalPointer, &colorPointer, &texCoordPointer,
+			&vertexSize, &vertexType, &vertexStride, &normalType, &normalStride,
+			&colorSize, &colorType, &colorStride, &texCoordSize, &texCoordType, &texCoordStride );
+
+		qglEnableClientState( GL_VERTEX_ARRAY );
+		qglVertexPointer( 3, GL_FLOAT, 0, positions.data() );
+
+		if( qglColorPointer )
+		{
+			qglEnableClientState( GL_COLOR_ARRAY );
+			qglColorPointer( 4, GL_FLOAT, 0, colors.data() );
+		}
+		if( qglNormalPointer )
+		{
+			qglEnableClientState( GL_NORMAL_ARRAY );
+			qglNormalPointer( GL_FLOAT, 0, normals.data() );
+		}
+		if( qglTexCoordPointer )
+		{
+			qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+			qglTexCoordPointer( 2, GL_FLOAT, 0, texCoords.data() );
+		}
+
+		if( g_gles1_DrawArrays )
+			g_gles1_DrawArrays( drawMode, 0, vertexCount );
+		else if( qglDrawArrays )
+			qglDrawArrays( drawMode, 0, vertexCount );
+
+		QGL_GLES1_RestoreArrayState( vertexEnabled, normalEnabled, colorEnabled, texCoordEnabled,
+			vertexPointer, normalPointer, colorPointer, texCoordPointer,
+			vertexSize, vertexType, vertexStride, normalType, normalStride,
+			colorSize, colorType, colorStride, texCoordSize, texCoordType, texCoordStride );
+	}
+
+	g_gles1_immediateActive = false;
+	g_gles1_positions.clear();
+	g_gles1_colors.clear();
+	g_gles1_texCoords.clear();
+	g_gles1_normals.clear();
+}
+
+static void QGL_GLES1_AddVertex( GLfloat x, GLfloat y, GLfloat z )
+{
+	g_gles1_positions.push_back( x );
+	g_gles1_positions.push_back( y );
+	g_gles1_positions.push_back( z );
+
+	g_gles1_colors.push_back( g_gles1_currentColor[0] );
+	g_gles1_colors.push_back( g_gles1_currentColor[1] );
+	g_gles1_colors.push_back( g_gles1_currentColor[2] );
+	g_gles1_colors.push_back( g_gles1_currentColor[3] );
+
+	g_gles1_texCoords.push_back( g_gles1_currentTexCoord[0] );
+	g_gles1_texCoords.push_back( g_gles1_currentTexCoord[1] );
+
+	g_gles1_normals.push_back( g_gles1_currentNormal[0] );
+	g_gles1_normals.push_back( g_gles1_currentNormal[1] );
+	g_gles1_normals.push_back( g_gles1_currentNormal[2] );
+}
+
+static void APIENTRY QGL_GLES1_Begin( GLenum mode )
+{
+	if( g_gles1_immediateActive )
+		QGL_GLES1_FlushImmediate();
+	g_gles1_immediateActive = true;
+	g_gles1_immediateMode = mode;
+	g_gles1_positions.clear();
+	g_gles1_colors.clear();
+	g_gles1_texCoords.clear();
+	g_gles1_normals.clear();
+}
+
+static void APIENTRY QGL_GLES1_End( void )
+{
+	QGL_GLES1_FlushImmediate();
+}
+
+static void APIENTRY QGL_GLES1_Color3f( GLfloat red, GLfloat green, GLfloat blue )
+{
+	g_gles1_currentColor[0] = red;
+	g_gles1_currentColor[1] = green;
+	g_gles1_currentColor[2] = blue;
+	g_gles1_currentColor[3] = 1.0f;
+	if( g_gles1_Color4f ) g_gles1_Color4f( red, green, blue, 1.0f );
+}
+
+static void APIENTRY QGL_GLES1_Color3ubv( const GLubyte* v )
+{
+	if( !v ) return;
+	g_gles1_currentColor[0] = v[0] / 255.0f;
+	g_gles1_currentColor[1] = v[1] / 255.0f;
+	g_gles1_currentColor[2] = v[2] / 255.0f;
+	g_gles1_currentColor[3] = 1.0f;
+	if( g_gles1_Color4ub ) g_gles1_Color4ub( v[0], v[1], v[2], 255 );
+}
+
+static void APIENTRY QGL_GLES1_Color4f( GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha )
+{
+	g_gles1_currentColor[0] = red;
+	g_gles1_currentColor[1] = green;
+	g_gles1_currentColor[2] = blue;
+	g_gles1_currentColor[3] = alpha;
+	if( g_gles1_Color4f ) g_gles1_Color4f( red, green, blue, alpha );
+}
+
+static void APIENTRY QGL_GLES1_Color4ub( GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha )
+{
+	g_gles1_currentColor[0] = red / 255.0f;
+	g_gles1_currentColor[1] = green / 255.0f;
+	g_gles1_currentColor[2] = blue / 255.0f;
+	g_gles1_currentColor[3] = alpha / 255.0f;
+	if( g_gles1_Color4ub ) g_gles1_Color4ub( red, green, blue, alpha );
+}
+
+static void APIENTRY QGL_GLES1_Color4ubv( const GLubyte* v )
+{
+	if( !v ) return;
+	g_gles1_currentColor[0] = v[0] / 255.0f;
+	g_gles1_currentColor[1] = v[1] / 255.0f;
+	g_gles1_currentColor[2] = v[2] / 255.0f;
+	g_gles1_currentColor[3] = v[3] / 255.0f;
+	if( g_gles1_Color4ub ) g_gles1_Color4ub( v[0], v[1], v[2], v[3] );
+}
+
+static void APIENTRY QGL_GLES1_TexCoord2f( GLfloat s, GLfloat t )
+{
+	g_gles1_currentTexCoord[0] = s;
+	g_gles1_currentTexCoord[1] = t;
+}
+
+static void APIENTRY QGL_GLES1_TexCoord2fv( const GLfloat* v )
+{
+	if( !v ) return;
+	g_gles1_currentTexCoord[0] = v[0];
+	g_gles1_currentTexCoord[1] = v[1];
+}
+
+static void APIENTRY QGL_GLES1_Vertex2f( GLfloat x, GLfloat y )
+{
+	if( g_gles1_immediateActive ) QGL_GLES1_AddVertex( x, y, 0.0f );
+}
+
+static void APIENTRY QGL_GLES1_Vertex3f( GLfloat x, GLfloat y, GLfloat z )
+{
+	if( g_gles1_immediateActive ) QGL_GLES1_AddVertex( x, y, z );
+}
+
+static void APIENTRY QGL_GLES1_Vertex3fv( const GLfloat* v )
+{
+	if( g_gles1_immediateActive && v ) QGL_GLES1_AddVertex( v[0], v[1], v[2] );
+}
+
+static void APIENTRY QGL_GLES1_Vertex3i( GLint x, GLint y, GLint z )
+{
+	if( g_gles1_immediateActive ) QGL_GLES1_AddVertex( (GLfloat)x, (GLfloat)y, (GLfloat)z );
+}
+
+static void APIENTRY QGL_GLES1_Normal3f( GLfloat nx, GLfloat ny, GLfloat nz )
+{
+	g_gles1_currentNormal[0] = nx;
+	g_gles1_currentNormal[1] = ny;
+	g_gles1_currentNormal[2] = nz;
+	if( g_gles1_Normal3f ) g_gles1_Normal3f( nx, ny, nz );
+}
+
+static void APIENTRY QGL_GLES1_TexImage2D( GLenum target, GLint level, GLint internalformat,
+	GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid* pixels )
+{
+	if( !g_gles1_TexImage2D || width <= 0 || height <= 0 )
+		return;
+
+	// GLES1 only accepts GL_RGBA/GL_RGB/GL_LUMINANCE/etc as internal formats.
+	// The desktop renderer passes sized formats such as GL_RGBA8, which makes
+	// glTexImage2D fail and leaves font atlas textures incomplete.
+	GLint glesInternalFormat = internalformat;
+	if( internalformat == GL_RGBA8 || internalformat == GL_RGB5_A1 || internalformat == GL_RGBA4 )
+	{
+		glesInternalFormat = GL_RGBA;
+	}
+	else if( internalformat == GL_RGB8 )
+	{
+		glesInternalFormat = GL_RGB;
+	}
+	else if( internalformat == GL_LUMINANCE8 )
+	{
+		glesInternalFormat = GL_LUMINANCE;
+	}
+
+	GLenum glesFormat = format;
+	const GLvoid* pSource = pixels;
+
+	// GLES1 has no GL_BGRA pixel format. Convert BGRA8 to RGBA8 when needed.
+	if( format == GL_BGRA && type == GL_UNSIGNED_BYTE && pixels )
+	{
+		const size_t pixelCount = static_cast<size_t>( width ) * static_cast<size_t>( height );
+		unsigned char* pConverted = new unsigned char[ pixelCount * 4 ];
+
+		for( size_t i = 0; i < pixelCount; ++i )
+		{
+			const unsigned char* src = static_cast<const unsigned char*>( pixels ) + i * 4;
+			unsigned char* dst = pConverted + i * 4;
+			dst[0] = src[2];
+			dst[1] = src[1];
+			dst[2] = src[0];
+			dst[3] = src[3];
+		}
+
+		pSource = pConverted;
+		glesFormat = GL_RGBA;
+
+		g_gles1_TexImage2D( target, 0, glesInternalFormat, width, height, 0, glesFormat, type, pSource );
+		delete[] pConverted;
+		return;
+	}
+
+	g_gles1_TexImage2D( target, 0, glesInternalFormat, width, height, 0, glesFormat, type, pSource );
+}
+
+static void QGL_InstallGLES1Compat( void )
+{
+	g_gles1_Orthof = reinterpret_cast<GLES1_OrthoFunc>( SDL_GL_GetProcAddress( "glOrthof" ) );
+	g_gles1_Frustumf = reinterpret_cast<GLES1_OrthoFunc>( SDL_GL_GetProcAddress( "glFrustumf" ) );
+	g_gles1_DepthRangef = reinterpret_cast<GLES1_DepthRangeFunc>( SDL_GL_GetProcAddress( "glDepthRangef" ) );
+	g_gles1_ClearDepthf = reinterpret_cast<GLES1_ClearDepthFunc>( SDL_GL_GetProcAddress( "glClearDepthf" ) );
+	g_gles1_Color4f = reinterpret_cast<GLES1_Color4fFunc>( SDL_GL_GetProcAddress( "glColor4f" ) );
+	g_gles1_Color4ub = reinterpret_cast<GLES1_Color4ubFunc>( SDL_GL_GetProcAddress( "glColor4ub" ) );
+	g_gles1_Normal3f = reinterpret_cast<GLES1_Normal3fFunc>( SDL_GL_GetProcAddress( "glNormal3f" ) );
+	g_gles1_DrawArrays = reinterpret_cast<GLES1_DrawArraysFunc>( SDL_GL_GetProcAddress( "glDrawArrays" ) );
+
+	g_gles1_positions.reserve( 4096 );
+	g_gles1_colors.reserve( 4096 );
+	g_gles1_texCoords.reserve( 2048 );
+	g_gles1_normals.reserve( 3072 );
+
+	qglOrtho = dllOrtho = QGL_GLES1_Ortho;
+	qglFrustum = dllFrustum = QGL_GLES1_Frustum;
+	qglDepthRange = dllDepthRange = QGL_GLES1_DepthRange;
+	qglClearDepth = dllClearDepth = QGL_GLES1_ClearDepth;
+	qglDrawBuffer = dllDrawBuffer = QGL_GLES1_DrawBufferNoop;
+	qglReadBuffer = dllReadBuffer = QGL_GLES1_ReadBufferNoop;
+	qglPolygonMode = dllPolygonMode = QGL_GLES1_PolygonModeNoop;
+
+	qglFogi = dllFogi = QGL_GLES1_Fogi;
+	qglFogiv = dllFogiv = QGL_GLES1_Fogiv;
+
+	qglBegin = dllBegin = QGL_GLES1_Begin;
+	qglEnd = dllEnd = QGL_GLES1_End;
+	qglColor3f = dllColor3f = QGL_GLES1_Color3f;
+	qglColor3ubv = dllColor3ubv = QGL_GLES1_Color3ubv;
+	qglColor4f = dllColor4f = QGL_GLES1_Color4f;
+	qglColor4ub = dllColor4ub = QGL_GLES1_Color4ub;
+	qglColor4ubv = dllColor4ubv = QGL_GLES1_Color4ubv;
+	qglTexCoord2f = dllTexCoord2f = QGL_GLES1_TexCoord2f;
+	qglTexCoord2fv = dllTexCoord2fv = QGL_GLES1_TexCoord2fv;
+	qglVertex2f = dllVertex2f = QGL_GLES1_Vertex2f;
+	qglVertex3f = dllVertex3f = QGL_GLES1_Vertex3f;
+	qglVertex3fv = dllVertex3fv = QGL_GLES1_Vertex3fv;
+	qglVertex3i = dllVertex3i = QGL_GLES1_Vertex3i;
+	qglNormal3f = dllNormal3f = QGL_GLES1_Normal3f;
+
+	g_gles1_TexImage2D = reinterpret_cast<GLES1_TexImage2DFunc>( qglTexImage2D );
+	qglTexImage2D = dllTexImage2D = QGL_GLES1_TexImage2D;
+}
+#endif
 
 /*
 ** QGL_Init
@@ -3646,6 +4189,10 @@ HINSTANCE QGL_Init( const char* pdllname, const char* pszCmdLine )
 	qglUnlockArraysEXT = NULL;
 	qwglGetDeviceGammaRamp3DFX = NULL;
 	qwglSetDeviceGammaRamp3DFX = NULL;
+
+#ifdef __ANDROID__
+	QGL_InstallGLES1Compat();
+#endif
 
 	return (HINSTANCE)glw_state.hinstOpenGL;
 }

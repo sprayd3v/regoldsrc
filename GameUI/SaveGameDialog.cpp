@@ -157,7 +157,7 @@ CSaveGameDialog::CSaveGameDialog( vgui2::Panel* parent )
 	CreateSavedGamesList();
 	ScanSavedGames();
 
-	LoadControlSettings( "Resource/SaveGameDialog.res" );
+	LoadControlSettings( "resource/SaveGameDialog.res" );
 }
 
 void CSaveGameDialog::OnClose()

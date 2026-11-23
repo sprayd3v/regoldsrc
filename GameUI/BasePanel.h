@@ -53,14 +53,15 @@ public:
 
 private:
 	void DrawBackgroundImage();
+	void DrawFallbackBackground( int wide, int tall );
 
 private:
 	EBackgroundState m_eBackgroundState = BACKGROUND_NONE;
 
 	CUtlVector<bimage_t> m_ImageID;
 
-	int m_iBaseResX;
-	int m_iBaseResY;
+	int m_iBaseResX = 800;
+	int m_iBaseResY = 600;
 };
 
 #endif //GAMEUI_BASEPANEL_H

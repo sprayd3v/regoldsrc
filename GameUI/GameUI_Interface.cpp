@@ -52,8 +52,6 @@ IGameClientExports* GameClientExports()
 	return g_pGameClientExports;
 }
 
-cl_enginefunc_t gEngfuncs;
-
 cl_enginefunc_t* engine = nullptr;
 
 IBaseSystem* g_pSystemWrapper = nullptr;

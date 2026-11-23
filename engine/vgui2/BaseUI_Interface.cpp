@@ -4,6 +4,7 @@
 #include "cdll_int.h"
 #include "APIProxy.h"
 #include "FilePaths.h"
+#include "../common/android_support.h"
 
 #include "GameUI/ICareerUI.h"
 #include "GameUI/IClientVGUI.h"
@@ -88,6 +89,17 @@ void CBaseUI::Initialize( CreateInterfaceFn* factories, int count )
 
 	pFSFactory( FILESYSTEM_INTERFACE_VERSION, nullptr );
 
+#ifdef __ANDROID__
+	// Everything lives in libregoldsrc.so, so one registry serves all modules.
+	m_hVGuiModule = nullptr;
+	m_FactoryList[ 1 ] = factories[ 0 ];
+
+	m_hChromeModule = nullptr;
+	m_FactoryList[ 3 ] = nullptr;
+
+	m_iNumFactories = 4;
+	auto gameUIFactory = factories[ 0 ];
+#else
 	m_hVGuiModule = Sys_LoadModule( "vgui2" DEFAULT_SO_EXT );
 	m_FactoryList[ 1 ] = Sys_GetFactory( m_hVGuiModule );
 
@@ -104,6 +116,7 @@ void CBaseUI::Initialize( CreateInterfaceFn* factories, int count )
 	m_hStaticGameUIModule = Sys_LoadModule( szDllName );
 
 	auto gameUIFactory = Sys_GetFactory( m_hStaticGameUIModule );
+#endif
 
 	m_FactoryList[ m_iNumFactories ] = gameUIFactory;
 
@@ -162,8 +175,14 @@ void CBaseUI::Start( cl_enginefunc_t* engineFuncs, int interfaceVersion )
 	staticSurface = static_cast<BaseUISurface*>( m_FactoryList[ 0 ]( VGUI_SURFACE_INTERFACE_VERSION, nullptr ) );
 	vgui2::g_pSurface = staticSurface;
 
-	//Doesn't inherit from IBaseInterface
-	auto pHTMLController = reinterpret_cast<IHTMLChromeController*>( m_FactoryList[ 3 ]( CHROMEHTML_CONTROLLER_INTERFACE_VERSION, nullptr ) );
+	//Doesn't inherit from IBaseInterface. chromehtml is Windows-only; on
+	// Android the creator factory slot is intentionally empty.
+	IHTMLChromeController* pHTMLController = nullptr;
+	if( m_FactoryList[ 3 ] )
+	{
+		pHTMLController = reinterpret_cast<IHTMLChromeController*>(
+			m_FactoryList[ 3 ]( CHROMEHTML_CONTROLLER_INTERFACE_VERSION, nullptr ) );
+	}
 	
 	auto pEngineSurface = static_cast<IEngineSurface*>( m_FactoryList[ 0 ]( ENGINESURFACE_INTERFACE_VERSION, nullptr ) );
 
@@ -174,8 +193,8 @@ void CBaseUI::Start( cl_enginefunc_t* engineFuncs, int interfaceVersion )
 	mousecontrol = staticSurface;
 
 	//TODO: typo in con printf - Solokiller
-	if( !vgui2::scheme()->LoadSchemeFromFile( "resource/trackerscheme.res", "BaseUI" ) )
-		gEngfuncs.Con_Printf( const_cast<char*>("Error loading '%s'\n"), "resource/trackerScheme.res" );
+	if( !vgui2::scheme()->LoadSchemeFromFile( "resource/TrackerScheme.res", "BaseUI" ) )
+		gEngfuncs.Con_Printf( const_cast<char*>("Error loading '%s'\n"), "resource/TrackerScheme.res" );
 
 	//Add localization files.
 
@@ -391,6 +410,14 @@ void CBaseUI::Paint( int x, int y, int right, int bottom )
 			staticClientDLLPanel->SetBounds( 0, 0, right, bottom );
 
 			static_cast<vgui2::IClientPanel*>( staticPanel )->Think();
+
+			static int s_iLogCount = 0;
+			if( s_iLogCount++ < 12 )
+			{
+				Android_Log( 4, "BASEUI_PAINT staticVis=%d gameUIVis=%d",
+					staticPanel->IsVisible() ? 1 : 0,
+					staticGameUIPanel->IsVisible() ? 1 : 0 );
+			}
 
 			vgui2::surface()->PaintTraverse( embeddedPanel );
 		}

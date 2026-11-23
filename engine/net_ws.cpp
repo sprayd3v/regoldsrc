@@ -740,7 +740,7 @@ void NET_FlushSocket(netsrc_t sock)
 	if (net_socket != INV_SOCK)
 	{
 		struct sockaddr from;
-		int fromlen;
+		socklen_t fromlen;
 		unsigned char buf[MAX_UDP_PACKET];
 
 		fromlen = 16;
@@ -867,7 +867,7 @@ qboolean NET_QueuePacket(netsrc_t sock)
 			continue;
 
 		struct sockaddr from;
-		int fromlen = sizeof(from);
+		socklen_t fromlen = sizeof(from);
 		ret = recvfrom(net_socket, (char*)buf, sizeof buf, 0, &from, &fromlen);
 		if (ret == -1)
 		{
@@ -1317,7 +1317,7 @@ void NET_SendPacket(netsrc_t sock, int length, void* data, netadr_t to)
 			))
 			return;
 #else
-		err = errno;
+		int err = errno;
 		if (err == 11 || err == 111 || err == 104 || (err == 99 && to.type == NA_BROADCAST))
 			return;
 #endif
@@ -1649,7 +1649,7 @@ void NET_GetLocalAddress()
 {
 	char buff[512];
 	struct sockaddr_in address;
-	int namelen;
+	socklen_t namelen;
 	int net_error;
 
 	Q_memset(&net_local_adr, 0, sizeof(netadr_t));
@@ -1673,13 +1673,13 @@ void NET_GetLocalAddress()
 
 		NET_StringToAdr(buff, &net_local_adr);
 		namelen = sizeof(address);
-		if (getsockname(ip_sockets[NS_SERVER], (struct sockaddr*)&address, (int*)&namelen) != 0)
+		if (getsockname(ip_sockets[NS_SERVER], (struct sockaddr*)&address, &namelen) != 0)
 		{
 			noip = TRUE;
 #ifdef _WIN32
 			net_error = WSAGetLastError();
 #else
-			net_error = *_errno_location();
+			net_error = errno;
 #endif
 
 			Con_Printf(const_cast<char*>("Could not get TCP/IP address, TCP/IP disabled\nReason:  %s\n"), NET_ErrorString(net_error));
@@ -1700,7 +1700,7 @@ void NET_GetLocalAddress()
 	else
 	{
 		namelen = 14;
-		if (getsockname(ipx_sockets[NS_SERVER], (struct sockaddr*)&address, (int*)&namelen) != 0)
+		if (getsockname(ipx_sockets[NS_SERVER], (struct sockaddr*)&address, &namelen) != 0)
 		{
 			noipx = TRUE;
 			net_error = WSAGetLastError();
@@ -1910,8 +1910,8 @@ void NET_Shutdown()
 qboolean NET_JoinGroup(netsrc_t sock, netadr_t addr)
 {
 	ip_mreq mreq;
-	mreq.imr_multiaddr.S_un.S_addr = *(unsigned int*)&addr.ip[0];
-	mreq.imr_interface.S_un.S_addr = 0;
+	mreq.imr_multiaddr.s_addr = *(unsigned int*)&addr.ip[0];
+	mreq.imr_interface.s_addr = 0;
 
 #ifdef _WIN32
 	SOCKET net_socket = ip_sockets[sock];
@@ -1943,8 +1943,8 @@ qboolean NET_JoinGroup(netsrc_t sock, netadr_t addr)
 qboolean NET_LeaveGroup(netsrc_t sock, netadr_t addr)
 {
 	ip_mreq mreq;
-	mreq.imr_multiaddr.S_un.S_addr = *(unsigned int*)&addr.ip[0];
-	mreq.imr_interface.S_un.S_addr = 0;
+	mreq.imr_multiaddr.s_addr = *(unsigned int*)&addr.ip[0];
+	mreq.imr_interface.s_addr = 0;
 
 #ifdef _WIN32
 	SOCKET net_socket = ip_sockets[sock];
@@ -1959,7 +1959,7 @@ qboolean NET_LeaveGroup(netsrc_t sock, netadr_t addr)
 	int net_socket = ip_sockets[sock];
 	if (setsockopt(net_socket, IPPROTO_IP, 36, (char*)&mreq, sizeof(mreq)) != -1)
 	{
-		if (*_errno_location() != 97)
+		if (errno != 97)
 		{
 			return FALSE;
 		}

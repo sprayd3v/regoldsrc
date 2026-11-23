@@ -30,6 +30,8 @@
 
 #if !defined(_WIN32)
 
+#include <ctype.h>
+
 char selectBuf[PATH_MAX];
 int FileSelect(const struct dirent *ent)
 {
@@ -250,7 +252,8 @@ const char *findFileInDirCaseInsensitive(const char *file)
 	else
 	{
 		Q_strlcpy(fileName, file);
-		Q_strlwr(fileName);
+		for( char *p = fileName; *p; ++p )
+			*p = (char)tolower( (unsigned char)*p );
 		return fileName;
 	}
 }

@@ -19,16 +19,20 @@ link_directories(
 
 function( target_use_sdl2 target )
 	if( ANDROID )
-		# Android build: use our cross-compiled SDL2 from SDL2-src
-		set( SDL2_INCLUDE_DIR "${SRCDIR}/../SDL2-src/include" )
-		set( SDL2_CONFIG_DIR "${SRCDIR}/../SDL2-src/include/SDL2" )
-		set( SDL2_LIB_DIR "${SRCDIR}/../SDL2-src/build-android" )
+		# Android: build the vendored SDL2 source as part of this CMake tree.
+		if( NOT TARGET SDL2 )
+			set( SDL_SHARED ON CACHE BOOL "" FORCE )
+			set( SDL_STATIC OFF CACHE BOOL "" FORCE )
+			set( SDL_TEST OFF CACHE BOOL "" FORCE )
+			set( SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE )
+			add_subdirectory(
+				"${SRCDIR}/external/sdl2-src"
+				"${CMAKE_BINARY_DIR}/sdl2-build"
+				EXCLUDE_FROM_ALL
+			)
+		endif()
 
-		file( GLOB SDL2_HEADER_FILES "${SDL2_INCLUDE_DIR}/*.h" )
-
-		target_sources( ${target} PRIVATE ${SDL2_HEADER_FILES} )
-		target_include_directories( ${target} PRIVATE "${SDL2_CONFIG_DIR}" "${SDL2_INCLUDE_DIR}" )
-		target_link_directories( ${target} PRIVATE "${SDL2_LIB_DIR}" )
+		target_include_directories( ${target} PRIVATE "${SRCDIR}/external/sdl2-src/include" )
 		target_link_libraries( ${target} PRIVATE SDL2 )
 	else()
 		set( SDL2_INCLUDE_DIR "${SRCDIR}/external/SDL2/include" )
@@ -46,6 +50,10 @@ endfunction()
 ### STEAM API
 
 function( target_use_steam_api target )
+	if( ANDROID )
+		# No arm64 Steam API is available; the engine's Steam calls are stubbed.
+		return()
+	endif()
 	set( STEAM_API_INCLUDE_DIR "${SRCDIR}/public/steam" )
 
 	set( STEAM_API_HEADER_FILES )
@@ -112,6 +120,10 @@ endfunction()
 ### MSS
 
 function( target_use_mss target ) # TODO(SanyaSho): Linux support
+	if( ANDROID )
+		# Miles Sound System is Windows-only; the SDL audio backend replaces it.
+		return()
+	endif()
 	#set( MSS_INCLUDE_DIR "${SRCDIR}/external/miles/src/include" )
 	set( MSS_INCLUDE_DIR "${SRCDIR}/external/miles" )
 
@@ -134,6 +146,10 @@ endfunction()
 ### GLEW
 
 function( target_use_glew target ) # TODO(SanyaSho): Linux support
+	if( ANDROID )
+		# Android uses OpenGL ES entry points provided by the platform; no GLEW.
+		return()
+	endif()
 	set( GLEW_INCLUDE_DIR "${SRCDIR}/external/GLEW/include" )
 
 	set( GLEW_HEADER_FILES )

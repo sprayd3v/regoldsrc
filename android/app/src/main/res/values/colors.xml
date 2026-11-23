@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Legacy tokens kept for drawables. -->
+    <color name="regs_bg">#FF0E1116</color>
+    <color name="regs_panel">#FF171C25</color>
+    <color name="regs_field">#FF0B0E13</color>
+    <color name="regs_accent">#FF4FC3F7</color>
+    <color name="regs_accent_dark">#FF29B6F6</color>
+    <color name="regs_text">#FFE8EDF2</color>
+    <color name="regs_muted">#FF9AA6B2</color>
+    <color name="regs_stroke">#FF2A3340</color>
+
+    <!-- Material You fallback tokens for Android 11 and older. -->
+    <color name="md_primary">#FFAECBFF</color>
+    <color name="md_on_primary">#FF12314F</color>
+    <color name="md_surface">#FF111318</color>
+    <color name="md_surface_container">#FF1D2027</color>
+    <color name="md_on_surface">#FFE4E6EB</color>
+    <color name="md_on_surface_variant">#FFA8ACB8</color>
+    <color name="md_outline">#FF414755</color>
+</resources>

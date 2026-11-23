@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Basic header for using vgui
 //
@@ -7,6 +7,8 @@
 
 #ifndef VGUI2_H
 #define VGUI2_H
+
+#include <stdint.h>
 
 #ifdef _WIN32
 #pragma once
@@ -50,7 +52,10 @@ namespace vgui2
 {
 // handle to an internal vgui panel
 // this is the only handle to a panel that is valid across dll boundaries
-typedef unsigned int VPANEL;
+// Android arm64 marks this as uintptr_t because the engine stores a pointer
+// in it; a 32-bit unsigned int truncated the pointer and crashed VGUI when
+// buttons requested focus through OnRequestFocus.
+typedef uintptr_t VPANEL;
 
 // handles to vgui objects
 // NULL_HANDLE values signify an invalid value

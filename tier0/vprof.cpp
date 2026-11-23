@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -7,6 +7,14 @@
 //=============================================================================//
 #include "platform.h"
 #include "vprof.h"
+
+#include <stdlib.h>
+
+// Declared by vprof.h but only defined in the Windows VProf build.
+void CVProfNode::operator delete( void* p )
+{
+	free( p );
+}
 
 int CVProfNode::s_iCurrentUniqueNodeID = 0;
 

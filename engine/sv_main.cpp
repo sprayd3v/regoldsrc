@@ -74,7 +74,7 @@ delta_t *g_peventdelta;
 
 int num_servers;
 int player_datacounts[32];
-// эквивалент MTU для сетевого движка half-life
+// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ MTU пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ half-life
 char outputbuf[MAX_ROUTEABLE_PACKET];
 
 redirect_t sv_redirected;
@@ -1503,7 +1503,7 @@ void SV_New_f(void)
 	}
 	Netchan_CreateFragments(TRUE, &host_client->netchan, &msg);
 	Netchan_FragSend(&host_client->netchan);
-	// добавлена неучтённая команда. --barspinoff
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ. --barspinoff
 	host_client->m_bSentNewResponse = true;
 }
 
@@ -1553,7 +1553,7 @@ void SV_Spawn_f(void)
 		return;
 	}
 
-	// добавлена проверка на спавн. --barspinoff
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ. --barspinoff
 	if (host_client->spawned)
 		return Con_Printf(const_cast<char*>("spawn is not valid when already spawned\n"));
 
@@ -1716,7 +1716,7 @@ int SV_CheckChallenge(netadr_t* adr, int nChallengeValue)
 	if (!adr)
 	{
 		Sys_Error(__FUNCTION__ ":  Null address\n");
-		// в псевдокоде завершение выполнения не отображается в то время как в машинном сразу после ошибки идёт retn
+		// пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ retn
 		return 0;
 	}
 
@@ -1894,7 +1894,7 @@ qboolean SV_CheckForDuplicateNames(char* userinfo, qboolean bIsReconnecting, int
 
 	char* val = (char*)Info_ValueForKey(userinfo, "name");
 
-	// добавлен блок проверки на спецсимволы. --barspinoff
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ. --barspinoff
 	if (!val || val[0] == '\0' || !Q_strcasecmp(val, "console") || Q_strstr(val, "..") != NULL || Q_strstr(val, "\"") != NULL || Q_strstr(val, "\\") != NULL)
 	{
 		Info_SetValueForKey(userinfo, "name", "unnamed", MAX_INFO_STRING);
@@ -2180,6 +2180,19 @@ void SV_ConnectClient(void)
 	host_client = client;
 	client->userid = g_userid++;
 
+#ifdef __ANDROID__
+	// Steam is completely disabled on Android. The built-in client still
+	// announces PROTOCOL_STEAM, but Steam_GSInitiateGameConnection() returns
+	// no ticket, so accept the local connection without certificate checks.
+	if (nAuthProtocol == PROTOCOL_STEAM)
+	{
+		client->network_userid.clientip = *(uint32*)&adr.ip[0];
+		client->netchan.remote_address.port = adr.port ? adr.port : port;
+		host_client->network_userid.idtype = AUTH_IDTYPE_STEAM;
+		host_client->network_userid.m_SteamID = 0;
+	}
+	else
+#endif
 	if (nAuthProtocol == PROTOCOL_STEAM)
 	{
 		char szSteamAuthBuf[1024];
@@ -2268,8 +2281,8 @@ void SV_ConnectClient(void)
 	}
 
 
-	// возможный баг: на этом месте может быть пересчёт
-	// контрольной суммы md5 и запись дайджеста в host_client.
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ: пїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ md5 пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ host_client.
 	// --barspinoff
 	Q_strncpy(host_client->hashedcdkey, cdkey, 32);
 	host_client->hashedcdkey[32] = '\0';
@@ -2600,7 +2613,7 @@ int GetChallengeNr(netadr_t* adr)
 	{
 		if (NET_CompareBaseAdr(*adr, g_rg_sv_challenges[i].adr))
 		{
-			// добавлено изменение времени вопроса.
+			// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ.
 			// --barspinoff
 			g_rg_sv_challenges[i].time = realtime;
 			break;
@@ -2990,8 +3003,8 @@ int SVC_GameDllQuery(const char* s)
 {
 	int len;
 	int maxsize = 2048;
-	// изменён размер стековой переменной со стандартных
-	// 2048 байт на 4096. возвращать?
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+	// 2048 пїЅпїЅпїЅпїЅ пїЅпїЅ 4096. пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ?
 	// --barspinoff
 	unsigned char data[4096];
 	int valid;
@@ -3000,10 +3013,10 @@ int SVC_GameDllQuery(const char* s)
 		return 0;
 
 	Q_memset(data, 0, sizeof(data));
-	// откуда 2044 появилось я не ебу, пусть так и остаётся
+	// пїЅпїЅпїЅпїЅпїЅпїЅ 2044 пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅ пїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	//len = 2044 - sizeof(data);
-	// формула = размер массива - 4
-	// 4 байта в данном случае - заголовок
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅ = пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ - 4
+	// 4 пїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ - пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	// --barspinoff.
 	len = maxsize - 4;
 	valid = gEntityInterface.pfnConnectionlessPacket(&net_from, s, (char*)&data[4], &len);
@@ -3146,7 +3159,7 @@ void SV_AddFailedRcon(netadr_t* adr)
 
 	if (r->num_failures >= sv_rcon_maxfailures.value)
 	{
-		// чтение за пределами массива.
+		// пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ.
 		// --barspinoff
 		for (i = 0; i < sv_rcon_maxfailures.value - 1; i++)
 		{
@@ -6264,8 +6277,8 @@ void SV_InactivateClients(void)
 			cl->connected = TRUE;
 			cl->spawned = FALSE;
 			cl->fully_connected = FALSE;
-			// добавлены неиспользуемые команды. --barspinoff
-			// куда ты их добавил? /2023/
+			// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ. --barspinoff
+			// пїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ? /2023/
 			cl->m_bSentNewResponse = FALSE;
 			cl->hasusrmsgs = FALSE;
 
@@ -6956,6 +6969,12 @@ int GetGameAppID(void)
 // Returns TRUE if the game is subscribed
 qboolean IsGameSubscribed(const char* game)
 {
+#ifdef __ANDROID__
+	// No Steamworks runtime on Android. Do not gate local game data behind a
+	// Steam subscription check; SteamApps() is a null stub here and would make
+	// FileSystem_Init() fail before the engine even starts.
+	return TRUE;
+#endif
 	unsigned int appID = HALF_LIFE_APPID;
 	int i;
 

@@ -16,7 +16,8 @@ CContentControlDialog::CContentControlDialog( vgui2::Panel* parent )
 	SetBounds( 0, 0, 372, 160 );
 	SetSizeable( false );
 
-	g_pTaskbar->AddTask( GetVPanel() );
+	if( g_pTaskbar )
+		g_pTaskbar->AddTask( GetVPanel() );
 	SetTitle( "#GameUI_ContentLock", true );
 
 	m_pStatus = new vgui2::Label( this, "ContentStatus", "" );
@@ -36,7 +37,7 @@ CContentControlDialog::CContentControlDialog( vgui2::Panel* parent )
 
 	ResetPassword();
 
-	LoadControlSettings( "Resource\\ContentControlDialog.res" );
+	LoadControlSettings( "resource/ContentControlDialog.res" );
 }
 
 void CContentControlDialog::OnClose()

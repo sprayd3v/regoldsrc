@@ -3127,7 +3127,13 @@ void Panel::RequestFocus(int direction)
 //-----------------------------------------------------------------------------
 void Panel::OnRequestFocus(VPANEL subFocus, VPANEL defaultPanel)
 {
-	CallParentFunction(new KeyValues("OnRequestFocus", "subFocus", subFocus, "defaultPanel", defaultPanel));
+	// VPANEL stores a pointer on Android arm64. The stock KeyValues int constructor
+	// truncates it to 32 bits, which produced invalid panel pointers in the mapped
+	// OnRequestFocus handler and crashed VGUI. Carry both handles as uint64.
+	KeyValues *msg = new KeyValues("OnRequestFocus");
+	msg->SetUint64("subFocus", (uint64)subFocus);
+	msg->SetUint64("defaultPanel", (uint64)defaultPanel);
+	CallParentFunction(msg);
 }
 
 //-----------------------------------------------------------------------------
@@ -4424,6 +4430,11 @@ void Panel::OnMessage(const KeyValues *params, VPANEL ifromPanel)
 						typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
 						(this->*((MessageFunc_IntInt_t)pMap->func))( param1->GetInt(), param2->GetInt() );
 					}
+					else if ( (DATATYPE_UINT64 == pMap->firstParamType) && (DATATYPE_UINT64 == pMap->secondParamType) )
+					{
+						typedef void (Panel::*MessageFunc_Uint64Uint64_t)(uint64, uint64);
+						(this->*((MessageFunc_Uint64Uint64_t)pMap->func))( param1->GetUint64(), param2->GetUint64() );
+					}
 					else if ( (DATATYPE_PTR == pMap->firstParamType) && (DATATYPE_INT == pMap->secondParamType) )
 					{
 						typedef void (Panel::*MessageFunc_PtrInt_t)(void *, int);
@@ -4510,6 +4521,11 @@ void Panel::OnOldMessage(KeyValues *params, VPANEL ifromPanel)
 						typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
 						(this->*((MessageFunc_IntInt_t)pMessageMap[i].func))( params->GetInt(pMessageMap[i].firstParamName), params->GetInt(pMessageMap[i].secondParamName) );
 					}
+					else if ( (DATATYPE_UINT64 == pMessageMap[i].firstParamType) && (DATATYPE_UINT64 == pMessageMap[i].secondParamType) )
+					{
+						typedef void (Panel::*MessageFunc_Uint64Uint64_t)(uint64, uint64);
+						(this->*((MessageFunc_Uint64Uint64_t)pMessageMap[i].func))( params->GetUint64(pMessageMap[i].firstParamName), params->GetUint64(pMessageMap[i].secondParamName) );
+					}
 					else if ( (DATATYPE_PTR == pMessageMap[i].firstParamType) && (DATATYPE_INT == pMessageMap[i].secondParamType) )
 					{
 						typedef void (Panel::*MessageFunc_PtrInt_t)(void *, int);
@@ -4578,6 +4594,11 @@ void Panel::OnOldMessage(KeyValues *params, VPANEL ifromPanel)
 					case DATATYPE_PTR:
 						typedef void (Panel::*MessageFunc_Ptr_t)(void *);
 						(this->*((MessageFunc_Ptr_t)pMessageMap[i].func))( (void *)params->GetPtr(pMessageMap[i].firstParamName) );
+						break;
+
+					case DATATYPE_UINT64:
+						typedef void (Panel::*MessageFunc_Uint64_t)(uint64);
+						(this->*((MessageFunc_Uint64_t)pMessageMap[i].func))( params->GetUint64(pMessageMap[i].firstParamName) );
 						break;
 
 					case DATATYPE_KEYVALUES:

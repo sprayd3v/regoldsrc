@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -51,7 +51,7 @@ CCreateMultiplayerGameGameplayPage::CCreateMultiplayerGameGameplayPage( vgui2::P
 	m_pDescription->InitFromFile( OPTIONS_FILE );
 	m_pList = nullptr;
 
-	LoadControlSettings( "Resource/CreateMultiplayerGameGameplayPage.res" );
+	LoadControlSettings( "resource/CreateMultiplayerGameGameplayPage.res" );
 
 	LoadGameOptionsList();
 }

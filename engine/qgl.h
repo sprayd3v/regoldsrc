@@ -30,7 +30,13 @@ typedef void* HGLRC;
 #undef CreateFont
 
 #include <SDL2/SDL.h>
+#if defined(__ANDROID__)
+// GLEW does not exist on Android; the engine uses OpenGL ES 1.x through SDL.
+#include <GLES/gl.h>
+#include <GLES/glext.h>
+#else
 #include <GL/glew.h>
+#endif
 
 #include "filesystem.h"
 
@@ -87,6 +93,150 @@ void Draw_Shutdown();
 #define WINAPI
 #endif
 
+#if defined( __ANDROID__ )
+// Desktop GL types and extension typedefs that OpenGL ES does not declare.
+typedef double GLdouble;
+typedef double GLclampd;
+typedef void ( APIENTRY *PFNGLCOLORTABLEEXTPROC )( GLenum target, GLenum internalformat, GLsizei width, GLenum format, GLenum type, const GLvoid *data );
+typedef void ( APIENTRY *PFNGLMULTITEXCOORD2FARBPROC )( GLenum target, GLfloat s, GLfloat t );
+typedef void ( APIENTRY *PFNGLACTIVETEXTUREARBPROC )( GLenum target );
+
+// Desktop GL constants used by the renderer that GLES1 does not declare.
+// Feature checks guard their use, so harmless placeholder values are fine for
+// the extensions that Android does not expose at all.
+#ifndef GLsizeiptr
+typedef intptr_t GLsizeiptr;
+#endif
+typedef void ( APIENTRY *PFNGLGENBUFFERSPROC )( GLsizei n, GLuint *buffers );
+typedef void ( APIENTRY *PFNGLBINDBUFFERPROC )( GLenum target, GLuint buffer );
+typedef void ( APIENTRY *PFNGLBUFFERDATAPROC )( GLenum target, GLsizeiptr size, const void *data, GLenum usage );
+typedef void ( APIENTRY *PFNGLDELETEBUFFERSPROC )( GLsizei n, const GLuint *buffers );
+
+#ifndef GL_RGB8
+#define GL_RGB8 0x8051
+#endif
+#ifndef GL_RGBA8
+#define GL_RGBA8 0x8058
+#endif
+#ifndef GL_RGBA8_EXT
+#define GL_RGBA8_EXT 0x8058
+#endif
+#ifndef GL_RGBA4
+#define GL_RGBA4 0x8056
+#endif
+#ifndef GL_RGB5_A1
+#define GL_RGB5_A1 0x8057
+#endif
+#ifndef GL_LUMINANCE8
+#define GL_LUMINANCE8 0x8040
+#endif
+#ifndef GL_COLOR_INDEX
+#define GL_COLOR_INDEX 0x1900
+#endif
+#ifndef GL_COLOR_INDEX8_EXT
+#define GL_COLOR_INDEX8_EXT 0x80C8
+#endif
+#ifndef GL_SHARED_TEXTURE_PALETTE_EXT
+#define GL_SHARED_TEXTURE_PALETTE_EXT 0x81FB
+#endif
+#ifndef GL_DYNAMIC_STORAGE_BIT
+#define GL_DYNAMIC_STORAGE_BIT 0x0100
+#endif
+#ifndef GL_STREAM_DRAW
+#define GL_STREAM_DRAW 0x88E0
+#endif
+#ifndef GL_CLAMP
+#define GL_CLAMP 0x2900
+#endif
+#ifndef GL_INTENSITY
+#define GL_INTENSITY 0x8049
+#endif
+#ifndef GL_FILL
+#define GL_FILL 0x1B02
+#endif
+#ifndef GL_DRAW_FRAMEBUFFER
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#endif
+#ifndef GL_READ_FRAMEBUFFER
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#endif
+#ifndef GL_ASYNC_READ_PIXELS_SGIX
+#define GL_ASYNC_READ_PIXELS_SGIX 0
+#endif
+#ifndef GL_MAX_ASYNC_TEX_IMAGE_SGIX
+#define GL_MAX_ASYNC_TEX_IMAGE_SGIX 0
+#endif
+#ifndef GL_MAX_ASYNC_DRAW_PIXELS_SGIX
+#define GL_MAX_ASYNC_DRAW_PIXELS_SGIX 0
+#endif
+#ifndef GL_RGB5_A1_EXT
+#define GL_RGB5_A1_EXT 0x8057
+#endif
+#ifndef GL_INT
+#define GL_INT 0x1404
+#endif
+#ifndef GL_DOUBLE
+#define GL_DOUBLE 0x140A
+#endif
+#ifndef GL_ACCUM
+#define GL_ACCUM 0x0100
+#endif
+#ifndef GL_ACCUM_BUFFER_BIT
+#define GL_ACCUM_BUFFER_BIT 0x00000080
+#endif
+#ifndef GL_TEXTURE_RECTANGLE
+#define GL_TEXTURE_RECTANGLE 0x84F5
+#endif
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1
+#endif
+#ifndef GL_TEXTURE_MAX_LEVEL
+#define GL_TEXTURE_MAX_LEVEL 0x813D
+#endif
+#ifndef GL_UNPACK_ROW_LENGTH
+#define GL_UNPACK_ROW_LENGTH 0x0CF2
+#endif
+#ifndef GL_FRAMEBUFFER
+#define GL_FRAMEBUFFER 0x8D40
+#endif
+#ifndef GL_RENDERBUFFER
+#define GL_RENDERBUFFER 0x8D41
+#endif
+#ifndef GL_COLOR_ATTACHMENT0
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif
+#ifndef GL_DEPTH_COMPONENT24
+#define GL_DEPTH_COMPONENT24 0x81A6
+#endif
+#ifndef GL_DEPTH_ATTACHMENT
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#endif
+#ifndef GL_FRAMEBUFFER_COMPLETE
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif
+
+// Route legacy immediate-mode calls through the qgl table on GLES.
+#define glOrtho( l, r, b, t, n, f ) qglOrtho( (GLdouble)( l ), (GLdouble)( r ), (GLdouble)( b ), (GLdouble)( t ), (GLdouble)( n ), (GLdouble)( f ) )
+#define glBegin( mode ) qglBegin( mode )
+#define glEnd() qglEnd()
+#define glTexCoord2f( s, t ) qglTexCoord2f( s, t )
+#define glVertex3i( x, y, z ) qglVertex3i( x, y, z )
+#define glVertex3f( x, y, z ) qglVertex3f( x, y, z )
+
+// GLES has no quad primitives. Use private sentinels so the qgl immediate-mode
+// layer can distinguish legacy quad draws from real triangle strips. Mapping
+// them to GL_TRIANGLE_STRIP made every batched quad join the previous one into
+// one continuous strip, which drew stray triangles between VGUI glyphs.
+#ifndef GL_QUADS
+#define GL_QUADS 0xF000
+#endif
+#ifndef GL_QUAD_STRIP
+#define GL_QUAD_STRIP 0xF001
+#endif
+#ifndef GL_POLYGON
+#define GL_POLYGON GL_TRIANGLE_FAN
+#endif
+#endif
 
 //===========================================================================
 

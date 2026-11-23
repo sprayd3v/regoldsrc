@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -94,8 +94,10 @@ double Plat_FloatTime()
 	if( secbase )
 	{
 		result = ( long double ) ( tp.tv_sec - secbase ) + ( long double ) tp.tv_usec / 1000000.0;
+#ifndef NO_VCR
 		if( g_VCRMode )
 			g_pVCR->Hook_Sys_FloatTime( result );
+#endif
 	}
 	else
 	{

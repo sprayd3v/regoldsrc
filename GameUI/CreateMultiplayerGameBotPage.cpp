@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -129,7 +129,7 @@ CCreateMultiplayerGameBotPage::CCreateMultiplayerGameBotPage( vgui2::Panel *pare
 	m_prefixEntry = new TextEntry( this, "BotPrefixEntry" );
 
 	// set positions and sizes from resources file
-	LoadControlSettings( "Resource/CreateMultiplayerGameBotPage.res" );
+	LoadControlSettings( "resource/CreateMultiplayerGameBotPage.res" );
 
 	if( engine->pfnGetCvarPointer( "bot_difficulty" ) )
 	{

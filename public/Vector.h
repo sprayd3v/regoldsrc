@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======//
+//====== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. =======//
 //
 // Purpose: 
 //
@@ -29,10 +29,13 @@
 // For rand(). We really need a library!
 #include <stdlib.h>
 
-// For MMX intrinsics
+// For MMX/SSE intrinsics. These headers do not exist on non-x86 targets.
+#if defined( __x86_64__ ) || defined( __i386__ ) || defined( _M_X64 ) || defined( _M_IX86 ) || defined( _WIN32 )
+#define VECTOR_HAS_X86_INTRINSICS 1
 #include <emmintrin.h>
 #ifdef POSIX
 #include <xmmintrin.h>
+#endif
 #endif
 
 #include "tier0/dbg.h"
@@ -231,8 +234,10 @@ public:
 	// Initialization
 	void Init(short ix = 0, short iy = 0, short iz = 0, short iw = 0 );
 
+#ifdef VECTOR_HAS_X86_INTRINSICS
 	__m64 &AsM64() { return *(__m64*)&x; }
-	const __m64 &AsM64() const { return *(const __m64*)&x; } 
+	const __m64 &AsM64() const { return *(const __m64*)&x; }
+#endif
 
 	// Setter
 	void Set( const ShortVector& vOther );

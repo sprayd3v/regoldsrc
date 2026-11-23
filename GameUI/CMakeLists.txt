@@ -10,12 +10,12 @@ set( GAMEUI_SOURCE_FILES )
 BEGIN_SRC( GAMEUI_SOURCE_FILES "Source Files" )
 	SRC_GRP(
 		SOURCES
-		"${SRCDIR}/common/Random.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/common/Random.cpp>"
 
 		"${SRCDIR}/game_shared/bot/bot_profile.cpp"
 		"${SRCDIR}/game_shared/shared_util.cpp"
 
-		"${SRCDIR}/public/interface.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/interface.cpp>"
 
 		"BackgroundMenuButton.cpp"
 		"BasePanel.cpp"
@@ -51,7 +51,8 @@ BEGIN_SRC( GAMEUI_SOURCE_FILES "Source Files" )
 		"labelslidercombo.cpp"
 		"LoadGameDialog.cpp"
 		"LoadingDialog.cpp"
-		"LogoFile.cpp"
+		"$<$<BOOL:${ANDROID}>:${CMAKE_CURRENT_SOURCE_DIR}/LogoFile_posix.cpp>"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${CMAKE_CURRENT_SOURCE_DIR}/LogoFile.cpp>"
 		"ModInfo.cpp"
 		"MultiplayerAdvancedDialog.cpp"
 		"MusicManager.cpp"
@@ -70,7 +71,8 @@ BEGIN_SRC( GAMEUI_SOURCE_FILES "Source Files" )
 		"RunGameEngine.cpp"
 		"SaveGameDialog.cpp"
 		"ScriptObject.cpp"
-		"Sys_Utils.cpp"
+		"$<$<BOOL:${ANDROID}>:${CMAKE_CURRENT_SOURCE_DIR}/Sys_Utils_posix.cpp>"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${CMAKE_CURRENT_SOURCE_DIR}/Sys_Utils.cpp>"
 		"TaskButton.cpp"
 		"Taskbar.cpp"
 		"TextEntryBox.cpp"
@@ -115,7 +117,7 @@ BEGIN_SRC( GAMEUI_HEADER_FILES "Header Files" )
 		"${SRCDIR}/public/commonmacros.h"
 		"${SRCDIR}/public/coordsize.h"
 		"${SRCDIR}/public/datamap.h"
-		"${SRCDIR}/public/FileSystem_Helpers.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/FileSystem_Helpers.cpp>"
 		"${SRCDIR}/public/FileSystem_Helpers.h"
 		"${SRCDIR}/public/ICVar.h"
 		"${SRCDIR}/public/mathlib.h"
@@ -216,7 +218,7 @@ BEGIN_SRC( GAMEUI_HEADER_FILES "Header Files" )
 END_SRC( GAMEUI_HEADER_FILES "Header Files" )
 
 add_library(
-	GameUI SHARED
+	GameUI ${REGOLDSRC_LIB_TYPE}
 	${GAMEUI_SOURCE_FILES} ${GAMEUI_HEADER_FILES}
 )
 install_library(

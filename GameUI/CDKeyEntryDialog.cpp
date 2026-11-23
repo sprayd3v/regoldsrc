@@ -60,9 +60,9 @@ CCDKeyEntryDialog::CCDKeyEntryDialog( vgui2::Panel* parent, bool inConnect )
 	SetTitle( "#GameUI_CDKey", true );
 
 	if( m_bIsValveCDKey )
-		LoadControlSettings(  "Resource/ValveCDKeyEntryDialog.res" );
+		LoadControlSettings(  "resource/ValveCDKeyEntryDialog.res" );
 	else
-		LoadControlSettings( "Resource/CDKeyEntryDialog.res" );
+		LoadControlSettings( "resource/CDKeyEntryDialog.res" );
 
 	SetMinimizeButtonVisible( false );
 	SetMaximizeButtonVisible( false );

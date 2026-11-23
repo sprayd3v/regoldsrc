@@ -8,7 +8,12 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_syswm.h>
+#if defined(__ANDROID__)
+#include <GLES/gl.h>
+#include <GLES/glext.h>
+#else
 #include <GL/glew.h>
+#endif
 
 #include "quakedef.h"
 #include "tier1/strtools.h"
@@ -161,6 +166,17 @@ void CheckMultiTextureExtensions( void )
 		Con_DPrintf(const_cast<char*>("ARB Multitexture extensions found.\n"));
 		qglMTexCoord2fSGIS = (decltype(qglMTexCoord2fSGIS))SDL_GL_GetProcAddress("glMultiTexCoord2fARB");
 		qglSelectTextureSGIS = (decltype(qglSelectTextureSGIS))SDL_GL_GetProcAddress("glActiveTextureARB");
+
+		// Some GLES1 drivers advertise the extension string without exporting
+		// both entry points. Fall back to single-texture rendering instead of
+		// calling through a null function pointer.
+		if (!qglMTexCoord2fSGIS || !qglSelectTextureSGIS)
+		{
+			Con_DPrintf(const_cast<char*>("Incomplete multitexture support; disabling.\n"));
+			gl_mtexable = 0;
+			return;
+		}
+
 		TEXTURE0_SGIS = GL_TEXTURE0;
 		TEXTURE1_SGIS = GL_TEXTURE1;
 		TEXTURE2_SGIS = GL_TEXTURE2;
@@ -193,6 +209,17 @@ void CheckMultiTextureExtensions( void )
 		Con_DPrintf(const_cast<char*>("Multitexture extensions found.\n"));
 		qglMTexCoord2fSGIS = (decltype(qglMTexCoord2fSGIS))SDL_GL_GetProcAddress("glMTexCoord2fSGIS");
 		qglSelectTextureSGIS = (decltype(qglSelectTextureSGIS))SDL_GL_GetProcAddress("glSelectTextureSGIS");
+
+		// Some GLES1 drivers advertise the extension string but do not export
+		// both entry points. Calling either through a NULL pointer crashes on
+		// the first multi-textured world/decal draw.
+		if (!qglMTexCoord2fSGIS || !qglSelectTextureSGIS)
+		{
+			Con_DPrintf(const_cast<char*>("Incomplete SGIS multitexture support; disabling.\n"));
+			gl_mtexable = 0;
+			return;
+		}
+
 		TEXTURE0_SGIS = QGL_TEXTURE0_SGIS;
 		TEXTURE1_SGIS = QGL_TEXTURE1_SGIS;
 		TEXTURE2_SGIS = QGL_TEXTURE2_SGIS;
@@ -418,7 +445,10 @@ void GL_Init( void )
 
 	qglAlphaFunc(GL_NOTEQUAL, 0.0);
 
-	qglPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+	// OpenGL ES 1.x has no glPolygonMode. GLES only renders filled triangles,
+	// which is exactly GL_FILL, so skipping this call is the correct behaviour.
+	if( qglPolygonMode )
+		qglPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	qglShadeModel(GL_FLAT);
 
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -487,7 +517,13 @@ void GL_BeginRendering( int* x, int* y, int* width, int* height )
 		else
 			qglBindFramebufferEXT(GL_DRAW_FRAMEBUFFER, s_BackBufferFBO.s_hBackBufferFBO);
 
+#ifdef __ANDROID__
+		// Never clear the Android surface to opaque black: if the FBO blit
+		// fails the user would see a pitch-black screen.
+		glClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
 		glClearColor(0, 0, 0, 1);
+#endif
 
 		if (gl_clear.value)
 		{
@@ -523,7 +559,13 @@ void GL_EndRendering( void )
 		qglBindFramebufferEXT(GL_DRAW_FRAMEBUFFER, 0);
 		qglBindFramebufferEXT(GL_READ_FRAMEBUFFER, s_BackBufferFBO.s_hBackBufferFBO);
 
+#ifdef __ANDROID__
+		// Alpha 0 clears the default framebuffer to transparent, which the
+		// Android compositor paints as pitch black when blit is unavailable.
+		glClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
 		glClearColor(0, 0, 0, 0);
+#endif
 		glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
 		int nWindowWidth = window_rect.right - window_rect.left;
@@ -833,6 +875,16 @@ int GL_SetMode( SDL_Window* mainwindow, HDC* pmaindc, HGLRC* pbaseRC, int fD3D, 
 		{
 			bDoScaledFBO = FALSE;
 		}
+
+#ifdef __ANDROID__
+		// GLES1 has no GL_TEXTURE_RECTANGLE, so the scaled-FBO copy path
+		// (GL_EndRendering) cannot work. Always render directly to the
+		// default framebuffer on Android.
+		bDoScaledFBO = FALSE;
+		s_bSupportsBlitTexturing = FALSE;
+		s_MSAAFBO.s_hBackBufferFBO = 0;
+		s_BackBufferFBO.s_hBackBufferFBO = 0;
+#endif
 
 		if (VideoMode_IsWindowed())
 		{

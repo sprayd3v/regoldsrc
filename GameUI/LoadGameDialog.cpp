@@ -30,7 +30,7 @@ CLoadGameDialog::CLoadGameDialog( vgui2::Panel* parent )
 	CreateSavedGamesList();
 	ScanSavedGames();
 
-	LoadControlSettings( "Resource\\LoadGameDialog.res" );
+	LoadControlSettings( "resource/LoadGameDialog.res" );
 }
 
 void CLoadGameDialog::OnClose()

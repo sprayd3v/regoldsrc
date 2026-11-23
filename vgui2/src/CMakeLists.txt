@@ -10,7 +10,7 @@ set( VGUI2_SOURCE_FILES )
 BEGIN_SRC( VGUI2_SOURCE_FILES "Source Files" )
 	SRC_GRP(
 		SOURCES
-		"${SRCDIR}/public/interface.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/interface.cpp>"
 		"${SRCDIR}/public/UnicodeFileHelpers.cpp"
 		"${SRCDIR}/filesystem/FileSystem_Stdio/filesystem_helpers.cpp"
 
@@ -22,7 +22,8 @@ BEGIN_SRC( VGUI2_SOURCE_FILES "Source Files" )
 		"VGuiKeyValues.cpp"
 		"VPanel.cpp"
 		"VPanelWrapper.cpp"
-		"system_win32.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:system_win32.cpp>"
+		"$<$<BOOL:${ANDROID}>:system_posix.cpp>"
 		"input.cpp"
 		"vgui.cpp"
 		"vgui_internal.cpp"
@@ -82,7 +83,7 @@ BEGIN_SRC( VGUI2_HEADER_FILES "Header Files" )
 END_SRC( VGUI2_HEADER_FILES "Header Files" )
 
 add_library(
-	vgui2 SHARED
+	vgui2 ${REGOLDSRC_LIB_TYPE}
 	${VGUI2_SOURCE_FILES} ${VGUI2_HEADER_FILES}
 )
 install_library(

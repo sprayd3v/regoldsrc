@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -6,6 +6,10 @@
 //
 //=============================================================================//
 #include "platform.h"
+
+#ifndef _HEAPOK
+#define _HEAPOK 0
+#endif
 //Allows us to implement the interface
 #undef NO_MALLOC_OVERRIDE
 #include "memalloc.h"

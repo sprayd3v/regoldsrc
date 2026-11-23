@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -292,7 +292,7 @@ void inline SinCos( float radians, float *sine, float *cosine )
 		fstp DWORD PTR [edx]
 		fstp DWORD PTR [eax]
 	}
-#elif POSIX
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	register double __cosr, __sinr;
  	__asm __volatile__
     		("fsincos"
@@ -300,6 +300,10 @@ void inline SinCos( float radians, float *sine, float *cosine )
 
   	*sine = __sinr;
   	*cosine = __cosr;
+#elif POSIX
+	// x87 fsincos is not available on ARM; use the libm equivalent.
+	*sine = sinf( radians );
+	*cosine = cosf( radians );
 #endif
 }
 
@@ -1017,10 +1021,12 @@ inline int RoundFloatToInt(float f)
 		fld f
 		fistp nResult
 	}
-#elif POSIX
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
+#else
+	nResult = lrintf( f );
 #endif
 	return nResult;
 }
@@ -1035,10 +1041,12 @@ inline unsigned char RoundFloatToByte(float f)
 		fld f
 		fistp nResult
 	}
-#elif POSIX
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
+#else
+	nResult = lrintf( f );
 #endif
 
 #ifdef Assert
@@ -1049,6 +1057,7 @@ inline unsigned char RoundFloatToByte(float f)
 
 inline unsigned long RoundFloatToUnsignedLong(float f)
 {
+#if defined( _WIN32 ) || defined( __i386__ ) || defined( __x86_64__ )
 	unsigned char nResult[8];
 
 #ifdef _WIN32
@@ -1057,13 +1066,16 @@ inline unsigned long RoundFloatToUnsignedLong(float f)
 		fld f
 		fistp       qword ptr nResult
 	}
-#elif POSIX
+#else
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
 #endif
 
 	return *((unsigned long*)nResult);
+#else
+	return (unsigned long)lrintf( f );
+#endif
 }
 
 // Fast, accurate ftol:

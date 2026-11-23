@@ -58,21 +58,26 @@ void ShowCareerMapDescription( vgui2::RichText* pText, CCareerMap* pMap, SDK_Col
 				wcsncat( str, botWStr, ARRAYSIZE( str ) );
 
 				if( i + 1 < numBots )
-					wcsncat( str, vgui2::localize()->Find( "#Career_EnemyListSeparator" ), ARRAYSIZE( str ) );
+				{
+					if( auto* separator = vgui2::localize()->Find( "#Career_EnemyListSeparator" ) )
+						wcsncat( str, separator, ARRAYSIZE( str ) );
+				}
 			}
 		}
 
 		wcsncat( str, L"\n", ARRAYSIZE( str ) );
 
-		wcsncat( str, vgui2::localize()->Find( "#Career_TasksColon" ), ARRAYSIZE( str ) );
+		if( auto* tasksColon = vgui2::localize()->Find( "#Career_TasksColon" ) )
+			wcsncat( str, tasksColon, ARRAYSIZE( str ) );
 		wcsncat( str, L"\n", ARRAYSIZE( str ) );
 
 		for( auto pTask : pMap->m_tasks )
 		{
-			if( !wcslen( pTask->GetLocalizedTaskNameWithCompletion() ) )
+			const wchar_t* taskName = pTask->GetLocalizedTaskNameWithCompletion();
+			if( !taskName || !*taskName )
 				continue;
 
-			wcsncat( str, pTask->GetLocalizedTaskNameWithCompletion(), ARRAYSIZE( str ) );
+			wcsncat( str, taskName, ARRAYSIZE( str ) );
 			wcsncat( str, L"\n", ARRAYSIZE( str ) );
 		}
 

@@ -80,10 +80,12 @@
 #endif
 
 #if defined(GLQUAKE)
-#include <GL/glew.h>
 #if defined(__ANDROID__)
+// Android exposes OpenGL ES through the NDK; GLEW is not available.
 #include <GLES/gl.h>
+#include <GLES/glext.h>
 #else
+#include <GL/glew.h>
 #include <gl/GL.h>
 #endif
 #include "qgl.h"

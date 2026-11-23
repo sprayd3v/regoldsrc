@@ -57,11 +57,14 @@ typedef char * LPSTR;
 #define MAX_PATH PATH_MAX
 
 #ifdef LINUX
-typedef struct POINT_s
+#ifndef REGOLDSRC_TAGPOINT_DEFINED
+#define REGOLDSRC_TAGPOINT_DEFINED
+typedef struct tagPOINT
 {
 	int x;
 	int y;
 } POINT;
+#endif
 typedef void *HINSTANCE;
 typedef void *HWND;
 typedef void *HDC;

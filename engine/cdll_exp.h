@@ -149,7 +149,7 @@ void SDL_SetMousePos( int x, int y );
 
 cvar_t* GetFirstCVarPtr();
 
-cmd_function_t* GetFirstCmdFunctionHandle();
+unsigned int GetFirstCmdFunctionHandle();
 
 unsigned int GetNextCmdFunctionHandle( unsigned int cmdhandle );
 

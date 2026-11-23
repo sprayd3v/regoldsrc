@@ -1,4 +1,5 @@
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include <sys/sysinfo.h>
 #include "client.h"
 #include "dll_state.h"
@@ -932,6 +933,8 @@ void Host_Map(qboolean bIsDemo, char* mapstring, char* mapName, qboolean loadGam
 	Q_strncpy(cls.mapstring, mapstring, sizeof(cls.mapstring) - 1);
 	cls.mapstring[sizeof(cls.mapstring) - 1] = 0;
 	
+	Android_Log( 4, "STAGE 21 Host_Map -> SV_SpawnServer map='%s'", mapName );
+
 	if (SV_SpawnServer(bIsDemo, mapName, NULL))
 	{
 		ContinueLoadingProgressBar("Server", 7, 0.0);
@@ -1067,7 +1070,9 @@ void Host_Map_f(void)
 	ContinueLoadingProgressBar("Server", 1, 0.0);
 
 	Cvar_Set(const_cast<char*>("HostMap"), name);
-	
+
+	Android_Log( 4, "STAGE 20 Host_Map_f accepted map='%s'", name );
+
 	Host_Map(FALSE, mapstring, name, FALSE);
 
 	if (COM_CheckParm(const_cast<char*>("-steam")) && PF_IsDedicatedServer())
@@ -2018,7 +2023,7 @@ void CL_Save(const char* name)
 	FS_Close(file);
 }
 
-void EntityInit(edict_t* pEdict, int className)
+void EntityInit(edict_t* pEdict, string_t className)
 {
 	ENTITYINIT pEntityInit;
 

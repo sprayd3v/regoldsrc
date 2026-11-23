@@ -8,6 +8,7 @@
 // gl_rmisc.cpp
 
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include "sv_main.h"
 #include "draw.h"
 #include "r_part.h"
@@ -476,6 +477,20 @@ void R_NewMap( void )
 
 	Q_memset(&r_worldentity, 0, sizeof(r_worldentity));
 	r_worldentity.model = cl.worldmodel;
+
+	Android_Log( 4, "STAGE 26 R_NewMap worldmodel=%p leaves=%d textures=%d",
+		(const void*)cl.worldmodel,
+		cl.worldmodel ? cl.worldmodel->numleafs : -1,
+		cl.worldmodel ? cl.worldmodel->numtextures : -1 );
+
+	// An incomplete world model (missing/incompatible BSP on Android) used to
+	// be dereferenced unconditionally below. Bail out instead of crashing.
+	if( !cl.worldmodel || !cl.worldmodel->leafs || !cl.worldmodel->textures ||
+		cl.worldmodel->numleafs < 0 || cl.worldmodel->numtextures < 0 )
+	{
+		Android_Log( 6, "STAGE 26 R_NewMap: world model incomplete; skipping renderer map setup" );
+		return;
+	}
 
 	// clear out efrags in case the level hasn't been reloaded
 	// FIXME: is this one short?

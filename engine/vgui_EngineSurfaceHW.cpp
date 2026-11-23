@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2002, Valve LLC, All rights reserved. ============
+//========= Copyright ï¿½ 1996-2002, Valve LLC, All rights reserved. ============
 //
 // Purpose: Engine Surface Implementation for HW renderer (OpenGL)
 //
@@ -116,6 +116,9 @@ static CUtlRBTree<Texture, int> g_VGuiSurfaceTextures(&VguiSurfaceTexturesLessFu
 static Texture* staticTextureCurrent = NULL;
 
 static VertexBuffer_t g_VertexBuffer[256];
+// GL_QUADS is a private sentinel on GLES; drawFlushText expands each quad into
+// two triangles so multiple glyphs never become one continuous triangle strip.
+static VertexBuffer_t g_TextTriangles[ Q_ARRAYSIZE( g_VertexBuffer ) * 6 ];
 static int g_iVertexBufferEntriesUsed = 0;
 static float g_vgui_projection_matrix[16];
 
@@ -555,7 +558,8 @@ void EngineSurface::drawPrintChar(int x, int y, int wide, int tall, float s0, fl
 	if (_drawTextColor[3] == 255 || !ScissorRect_TCoords(x, y, x + wide, y + tall, s0, t0, s1, t1, &rcOut, &tRect))
 		return;
 
-	if (g_iVertexBufferEntriesUsed >= Q_ARRAYSIZE(g_VertexBuffer))
+	// A glyph writes four vertices; reserve all four before writing.
+	if (g_iVertexBufferEntriesUsed + 4 > Q_ARRAYSIZE(g_VertexBuffer))
 	{
 		drawFlushText();
 	}
@@ -633,7 +637,8 @@ void EngineSurface::drawSetTextureFile( int id, const char* filename, int hardwa
 
 		byte buf[512 * 512];
 
-		int width, height;
+		int width = 0;
+		int height = 0;
 
 		snprintf(name, Q_ARRAYSIZE(name), "%s.tga", filename);
 
@@ -651,18 +656,21 @@ void EngineSurface::drawSetTextureFile( int id, const char* filename, int hardwa
 
 			if (hFile != FILESYSTEM_INVALID_HANDLE)
 			{
-				VGui_LoadBMP(hFile, buf, sizeof(buf), &width, &height);
-				// TODO: check result of call
-				bLoaded = true;
+				bLoaded = VGui_LoadBMP(hFile, buf, sizeof(buf), &width, &height) != 0;
+				if (!bLoaded)
+					Con_Printf(const_cast<char*>("VGUI texture: invalid BMP '%s'\n"), name);
 			}
 		}
 
-		if (bLoaded)
+		if (!bLoaded)
 		{
-			drawSetTextureRGBA(id, buf, width, height, hardwareFilter, false);
-
-			pTexture = staticGetTextureById(id);
+			Con_Printf(const_cast<char*>("VGUI texture: could not load '%s'\n"), filename);
+			return;
 		}
+
+		drawSetTextureRGBA(id, buf, width, height, hardwareFilter, false);
+
+		pTexture = staticGetTextureById(id);
 
 		if (fs_perf_warnings.value && (!IsPowerOfTwo(width) || !IsPowerOfTwo(height)))
 		{
@@ -697,6 +705,18 @@ int EngineSurface::isTextureIdValid( int id )
 
 void EngineSurface::drawSetSubTextureRGBA( int textureID, int drawX, int drawY, const byte* rgba, int subTextureWide, int subTextureTall )
 {
+	Texture* pTexture = staticGetTextureById( textureID );
+
+	// A malformed font page must never turn into an out-of-bounds
+	// glTexSubImage2D on GLES drivers.
+	if( !pTexture || !rgba || drawX < 0 || drawY < 0 ||
+		subTextureWide <= 0 || subTextureTall <= 0 ||
+		drawX + subTextureWide > pTexture->_wide ||
+		drawY + subTextureTall > pTexture->_tall )
+	{
+		return;
+	}
+
 	qglTexSubImage2D(GL_TEXTURE_2D, 0, drawX, drawY, subTextureWide, subTextureTall, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }
 
@@ -716,10 +736,21 @@ void EngineSurface::drawFlushText()
 
 		qglColor4ub(_drawTextColor[0], _drawTextColor[1], _drawTextColor[2], 255 - _drawTextColor[3]);
 
-		qglTexCoordPointer(2, GL_FLOAT, sizeof(float) * 4, g_VertexBuffer[0].texcoords);
-		qglVertexPointer(2, GL_FLOAT, sizeof(float) * 4, g_VertexBuffer[0].vertex);
+		const int quadCount = g_iVertexBufferEntriesUsed / 4;
+		static const int triangleOrder[6] = { 0, 1, 2, 0, 2, 3 };
 
-		qglDrawArrays(GL_QUADS, 0, g_iVertexBufferEntriesUsed);
+		int outputIndex = 0;
+		for (int quad = 0; quad < quadCount; ++quad)
+		{
+			const VertexBuffer_t* pQuad = &g_VertexBuffer[ quad * 4 ];
+			for (int i = 0; i < 6; ++i)
+				g_TextTriangles[ outputIndex++ ] = pQuad[ triangleOrder[i] ];
+		}
+
+		qglTexCoordPointer(2, GL_FLOAT, sizeof(float) * 4, g_TextTriangles[0].texcoords);
+		qglVertexPointer(2, GL_FLOAT, sizeof(float) * 4, g_TextTriangles[0].vertex);
+
+		qglDrawArrays(GL_TRIANGLES, 0, quadCount * 6);
 
 		qglDisable(GL_BLEND);
 

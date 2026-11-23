@@ -8,6 +8,10 @@
 
 #include "registry.h"
 
+#ifdef __ANDROID__
+#include "android_support.h"
+#endif
+
 namespace
 {
 static CRegistry g_Registry;
@@ -118,6 +122,16 @@ void CRegistry::WriteString( const char* key, const char* string )
 static const char* GameName()
 {
 	return "hl";
+}
+
+static const char* ConfigFileName()
+{
+#ifdef __ANDROID__
+	const char* path = Android_GetConfigPath();
+	if( path && *path )
+		return path;
+#endif
+	return "hl.conf";
 }
 
 void CRegistry::Init()
@@ -234,10 +248,7 @@ void CRegistry::LoadKeyValuesFromDisk()
 
 	m_vecValues.Purge();
 
-	char szFileName[ MAX_PATH ];
-	snprintf( szFileName, ARRAYSIZE( szFileName ), "%s.conf", "hl" );
-
-	m_fConfig = fopen( szFileName, "r" );
+	m_fConfig = fopen( ConfigFileName(), "r" );
 
 	if( m_fConfig )
 	{
@@ -248,7 +259,7 @@ void CRegistry::LoadKeyValuesFromDisk()
 		char* pszValue;
 		char* pszEnd;
 
-		if( !feof( m_fConfig ) && fgets( szLine, ARRAYSIZE( szLine ), m_fConfig ) )
+		while( fgets( szLine, ARRAYSIZE( szLine ), m_fConfig ) )
 		{
 			pszSeparator = strchr( szLine, '=' );
 
@@ -260,11 +271,13 @@ void CRegistry::LoadKeyValuesFromDisk()
 				pszEnd = &pszValue[ strlen( pszValue ) ];
 
 				//Strip newline
-				if( *pszEnd == '\n' )
-					*pszEnd = '\0';
+				while( pszEnd > pszValue && ( pszEnd[ -1 ] == '\n' || pszEnd[ -1 ] == '\r' ) )
+					*( --pszEnd ) = '\0';
 
 				strncpy( val.key, szLine, ARRAYSIZE( val.key ) );
+				val.key[ ARRAYSIZE( val.key ) - 1 ] = '\0';
 				strncpy( val.value, pszValue, ARRAYSIZE( val.value ) );
+				val.value[ ARRAYSIZE( val.value ) - 1 ] = '\0';
 
 				m_vecValues.AddToTail( val );
 			}
@@ -277,10 +290,12 @@ void CRegistry::LoadKeyValuesFromDisk()
 
 void CRegistry::WriteKeyValuesToDisk()
 {
-	char szFileName[ MAX_PATH ];
-	snprintf( szFileName, ARRAYSIZE( szFileName ), "%s.conf", "hl" );
+	m_fConfig = fopen( ConfigFileName(), "w+" );
 
-	m_fConfig = fopen( szFileName, "w+" );
+	// The working directory may not be writable (notably on Android). Bail out
+	// instead of passing a null FILE* to fprintf, which aborts via FORTIFY.
+	if( !m_fConfig )
+		return;
 
 	for( int i = 0; i < m_vecValues.Count(); ++i )
 	{

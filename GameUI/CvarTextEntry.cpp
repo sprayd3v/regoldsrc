@@ -86,6 +86,9 @@ void CCvarTextEntry::ApplyChanges( bool immediate )
 
 void CCvarTextEntry::Reset()
 {
+	if( !m_pszCvarName )
+		return;
+
 	auto pszValue = engine->pfnGetCvarString( m_pszCvarName );
 
 	if( pszValue && *pszValue )

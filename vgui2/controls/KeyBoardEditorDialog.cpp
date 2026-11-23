@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. =======
 //
 // Purpose: 
 //
@@ -43,14 +43,14 @@ CKeyBoardEditorPage::SaveMapping_t::SaveMapping_t( const SaveMapping_t& src )
 // Purpose: Special list subclass to handle drawing of trap mode prompt on top of
 //			lists client area
 //-----------------------------------------------------------------------------
-class VControlsListPanel : public ListPanel
+class CKeyBoardEditorListPanel : public ListPanel
 {
-	DECLARE_CLASS_SIMPLE( VControlsListPanel, ListPanel );
+	DECLARE_CLASS_SIMPLE( CKeyBoardEditorListPanel, ListPanel );
 
 public:
 	// Construction
-					VControlsListPanel( vgui2::Panel *parent, const char *listName );
-	virtual			~VControlsListPanel();
+					CKeyBoardEditorListPanel( vgui2::Panel *parent, const char *listName );
+	virtual			~CKeyBoardEditorListPanel();
 
 	// Start/end capturing
 	virtual void	StartCaptureMode(vgui2::HCursor hCursor = NULL_HANDLE);
@@ -133,7 +133,7 @@ public:
 //-----------------------------------------------------------------------------
 // Purpose: Construction
 //-----------------------------------------------------------------------------
-VControlsListPanel::VControlsListPanel( vgui2::Panel *parent, const char *listName )	: BaseClass( parent, listName )
+CKeyBoardEditorListPanel::CKeyBoardEditorListPanel( vgui2::Panel *parent, const char *listName )	: BaseClass( parent, listName )
 {
 	m_bCaptureMode	= false;
 	m_nClickRow		= 0;
@@ -144,7 +144,7 @@ VControlsListPanel::VControlsListPanel( vgui2::Panel *parent, const char *listNa
 //-----------------------------------------------------------------------------
 // Purpose: Destructor
 //-----------------------------------------------------------------------------
-VControlsListPanel::~VControlsListPanel()
+CKeyBoardEditorListPanel::~CKeyBoardEditorListPanel()
 {
 	m_pInlineEditPanel->MarkForDeletion();
 }
@@ -152,7 +152,7 @@ VControlsListPanel::~VControlsListPanel()
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void VControlsListPanel::ApplySchemeSettings(IScheme *pScheme )
+void CKeyBoardEditorListPanel::ApplySchemeSettings(IScheme *pScheme )
 {
 	BaseClass::ApplySchemeSettings( pScheme );
 	m_hFont	= pScheme->GetFont("DefaultVerySmall", IsProportional() ); 
@@ -161,7 +161,7 @@ void VControlsListPanel::ApplySchemeSettings(IScheme *pScheme )
 //-----------------------------------------------------------------------------
 // Purpose: Start capture prompt display
 //-----------------------------------------------------------------------------
-void VControlsListPanel::StartCaptureMode( HCursor hCursor )
+void CKeyBoardEditorListPanel::StartCaptureMode( HCursor hCursor )
 {
 	m_bCaptureMode = true;
 	EnterEditMode(m_nClickRow, 1, m_pInlineEditPanel);
@@ -177,7 +177,7 @@ void VControlsListPanel::StartCaptureMode( HCursor hCursor )
 	}
 }
 
-void VControlsListPanel::OnClearBinding()
+void CKeyBoardEditorListPanel::OnClearBinding()
 {
 	if ( m_bCaptureMode )
 		return;
@@ -191,7 +191,7 @@ void VControlsListPanel::OnClearBinding()
 //-----------------------------------------------------------------------------
 // Purpose: Finish capture prompt display
 //-----------------------------------------------------------------------------
-void VControlsListPanel::EndCaptureMode( HCursor hCursor )
+void CKeyBoardEditorListPanel::EndCaptureMode( HCursor hCursor )
 {
 	m_bCaptureMode = false;
 	input()->SetMouseCapture(NULL_HANDLE);
@@ -212,7 +212,7 @@ void VControlsListPanel::EndCaptureMode( HCursor hCursor )
 //-----------------------------------------------------------------------------
 // Purpose: Set active row column
 //-----------------------------------------------------------------------------
-void VControlsListPanel::SetItemOfInterest(int itemID)
+void CKeyBoardEditorListPanel::SetItemOfInterest(int itemID)
 {
 	m_nClickRow	= itemID;
 }
@@ -220,7 +220,7 @@ void VControlsListPanel::SetItemOfInterest(int itemID)
 //-----------------------------------------------------------------------------
 // Purpose: Retrieve row, column of interest
 //-----------------------------------------------------------------------------
-int VControlsListPanel::GetItemOfInterest()
+int CKeyBoardEditorListPanel::GetItemOfInterest()
 {
 	return m_nClickRow;
 }
@@ -228,7 +228,7 @@ int VControlsListPanel::GetItemOfInterest()
 //-----------------------------------------------------------------------------
 // Purpose: returns true if we're currently waiting to capture a key
 //-----------------------------------------------------------------------------
-bool VControlsListPanel::IsCapturing( void )
+bool CKeyBoardEditorListPanel::IsCapturing( void )
 {
 	return m_bCaptureMode;
 }
@@ -236,7 +236,7 @@ bool VControlsListPanel::IsCapturing( void )
 //-----------------------------------------------------------------------------
 // Purpose: Forwards mouse pressed message up to keyboard page when in capture
 //-----------------------------------------------------------------------------
-void VControlsListPanel::OnMousePressed(vgui2::MouseCode code)
+void CKeyBoardEditorListPanel::OnMousePressed(vgui2::MouseCode code)
 {
 	if (IsCapturing())
 	{
@@ -256,7 +256,7 @@ void VControlsListPanel::OnMousePressed(vgui2::MouseCode code)
 //-----------------------------------------------------------------------------
 // Purpose: input handler
 //-----------------------------------------------------------------------------
-void VControlsListPanel::OnMouseDoublePressed( vgui2::MouseCode code )
+void CKeyBoardEditorListPanel::OnMouseDoublePressed( vgui2::MouseCode code )
 {
 	int c = GetSelectedItemsCount();
 	if ( c > 0 )
@@ -277,7 +277,7 @@ CKeyBoardEditorPage::CKeyBoardEditorPage( Panel *parent, Panel *panelToEdit, Key
 {
 	Assert( m_pPanel );
 
-	m_pList = new VControlsListPanel( this, "KeyBindings" );
+	m_pList = new CKeyBoardEditorListPanel( this, "KeyBindings" );
 	m_pList->SetIgnoreDoubleClick( true );
 	m_pList->AddColumnHeader(0, "Action", "#KBEditorBindingName", 175, 0);
 	m_pList->AddColumnHeader(1, "Binding", "#KBEditorBinding", 175, 0);

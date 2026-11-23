@@ -64,15 +64,15 @@ bool CFontTextureCache::AllocatePageForChar( int charWide, int charTall, int& pa
 		return false;
 	}
 
-	page_t* pPage;
+	if( charWide <= 0 || iHeight <= 0 || charWide > 256 || iHeight > 256 )
+		return false;
 
-	if( pageIndex < 0 ||
-		( pPage = &m_PageList[ pageIndex ], pPage->fontHeight != iHeight ) ||
-		(
-			( pPage->nextY + iHeight ) >= pPage->tall && 
-			( pPage->nextX + charWide ) >= pPage->wide
-		)
-	)
+	page_t* pPage = nullptr;
+
+	if( pageIndex >= 0 && pageIndex < m_PageList.Count() )
+		pPage = &m_PageList[ pageIndex ];
+
+	if( !pPage || pPage->fontHeight != iHeight )
 	{
 		pageIndex = m_PageList.AddToTail();
 
@@ -98,10 +98,39 @@ bool CFontTextureCache::AllocatePageForChar( int charWide, int charTall, int& pa
 		);
 	}
 
-	if( pPage->nextX + charWide >= pPage->tall )
+	// Wrap to the next row when this glyph does not fit. The original code
+	// compared X against "tall" and only allocated a new page when BOTH row
+	// and column were full, which could upload a glyph past the atlas edge.
+	if( pPage->nextX + charWide > pPage->wide )
 	{
 		pPage->nextX = 0;
 		pPage->nextY += pPage->fontHeight;
+	}
+
+	if( pPage->nextY + iHeight > pPage->tall )
+	{
+		pageIndex = m_PageList.AddToTail();
+
+		pPage = &m_PageList[ pageIndex ];
+
+		pPage->textureID = staticSurface->CreateNewTextureID();
+
+		pPage->fontHeight = iHeight;
+		pPage->wide = 256;
+		pPage->tall = 256;
+		pPage->nextX = 0;
+		pPage->nextY = 0;
+
+		byte rgba[ 512 * 512 ];
+
+		memset( rgba, 0, sizeof( rgba ) );
+
+		staticSurface->DrawSetTextureRGBAWithAlphaChannel(
+			pPage->textureID,
+			rgba,
+			pPage->wide, pPage->tall,
+			false
+		);
 	}
 
 	drawX = pPage->nextX;
@@ -165,6 +194,11 @@ bool CFontTextureCache::GetTextureForChar( vgui2::HFont font, wchar_t wch, int* 
 			memset( pDest, 0, size );
 
 		pFont->GetCharRGBA( wch, 0, 0, fontWide, fontTall, pDest );
+
+		if( page < 0 || page >= m_PageList.Count() || fontWide <= 0 || fontTall <= 0 ||
+			drawX < 0 || drawY < 0 ||
+			drawX + fontWide > twide || drawY + fontTall > ttall )
+			return false;
 
 		auto& pageData = m_PageList[ page ];
 

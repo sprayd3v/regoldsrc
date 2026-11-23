@@ -1,4 +1,5 @@
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include "client.h"
 #include "cl_parse.h"
 #include "cl_tent.h"
@@ -541,6 +542,9 @@ void CL_PrecacheBSPModels(char *pfilename)
 		if (p->type != t_model || p->szFileName[0] != '*')
 			continue;
 
+		if( p->nIndex < 0 || p->nIndex >= (int)ARRAYSIZE( cl.model_precache ) )
+			continue;
+
 		cl.model_precache[p->nIndex] = Mod_ForName(p->szFileName, false, false);
 
 		if (!cl.model_precache[p->nIndex])
@@ -693,8 +697,11 @@ void CL_RegisterResources(sizebuf_t *msg)
 		if (cls.demoplayback == false)
 			CL_SendConsistencyInfo(msg);
 
-		// cl.model_precache: 0 �� ������������, 1 ������ ������� ���
+		// cl.model_precache: 0 ?? ???????????? 1 ?????? ??????? ???
 		cl.worldmodel = cl.model_precache[1];
+
+		Android_Log( 4, "STAGE 24 worldmodel=%p maxclients=%d precache_count=%d",
+			(const void*)cl.worldmodel, cl.maxclients, cl.model_precache_count );
 
 		if (cl.worldmodel && cl.maxclients > 0)
 		{
@@ -1425,7 +1432,9 @@ void CL_ParseServerInfo()
 		NET_LeaveGroup(cls.netchan.sock, cls.connect_stream);
 
 	CL_ClearState(false);
+	Android_Log( 4, "STAGE 23 CL_ParseServerInfo: HUD_VidInit begin" );
 	ClientDLL_HudVidInit();
+	Android_Log( 4, "STAGE 23 CL_ParseServerInfo: HUD_VidInit end" );
 	cls.demowaiting = false;
 
 	i = MSG_ReadLong();

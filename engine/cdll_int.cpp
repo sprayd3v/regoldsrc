@@ -44,6 +44,7 @@
 #include "view.h"
 #include "voice.h"
 #include "vgui2/text_draw.h"
+#include "../common/android_support.h"
 #include "../common/entity_types.h"
 #include "r_part.h"
 
@@ -196,10 +197,23 @@ bool fClientLoaded = false;
 
 CSysModule* hClientDLL = nullptr;
 
+// FWGS clients expose these as optional exports. They let touch input feed the
+// same movement/look accumulators that real mouse and keyboard input use.
+typedef void ( *ClientMoveEventFn )( float, float );
+typedef void ( *ClientLookEventFn )( float, float );
+
+static ClientMoveEventFn s_pIN_ClientMoveEvent = nullptr;
+static ClientLookEventFn s_pIN_ClientLookEvent = nullptr;
+
 BlobFootprint_t g_blobfootprintClient = {};
 
 bool LoadSecureClient( const char* pszDllName )
 {
+#ifdef __ANDROID__
+	// The signed/secure client blob is a Windows-only feature. Android always
+	// uses the bundled arm64 client module from nativeLibraryDir.
+	return false;
+#else
 	cl_funcs.pInitFunc = ( INITIALIZE_FUNC ) &g_modfuncs;
 	cl_funcs.pHudVidInitFunc = ( HUD_VIDINIT_FUNC ) &g_cldstAddrs;
 
@@ -212,20 +226,35 @@ bool LoadSecureClient( const char* pszDllName )
 	}
 
 	return ret != NULL;
+#endif
 }
 
 #define LOAD_IFACE_FUNC( func, pszName, bRequired )												\
 	func = reinterpret_cast<decltype( func )>( Sys_GetProcAddress( hClientDLL, pszName ) );		\
 																								\
-	if( bRequired && !cl_funcs.pInitFunc )														\
+	if( bRequired && !func )																	\
 		Sys_Error( "could not link client.dll function " pszName "\n" )
 
 void LoadInsecureClient( const char* pszFullPathClientDLLName )
 {
-	hClientDLL = FS_LoadLibrary( pszFullPathClientDLLName );
+#ifdef __ANDROID__
+	// External storage is mounted noexec, so the arm64 client is bundled in the
+	// APK and loaded from ApplicationInfo.nativeLibraryDir instead.
+	const char* resolvedName = Android_ResolveModulePath( pszFullPathClientDLLName );
+	Android_Log( 4, "Loading client module: requested='%s' resolved='%s'",
+		pszFullPathClientDLLName, resolvedName );
+	hClientDLL = FS_LoadLibrary( resolvedName );
+#else
+	const char* resolvedName = pszFullPathClientDLLName;
+	hClientDLL = FS_LoadLibrary( resolvedName );
+#endif
 
 	if( !hClientDLL )
-		Sys_Error( "could not load library %s", pszFullPathClientDLLName );
+	{
+		Android_Log( 6, "Failed to load client module: requested='%s' resolved='%s'",
+			pszFullPathClientDLLName, resolvedName );
+		Sys_Error( "could not load library %s (%s)", pszFullPathClientDLLName, resolvedName );
+	}
 
 	fClientLoaded = true;
 
@@ -243,6 +272,14 @@ void LoadInsecureClient( const char* pszFullPathClientDLLName )
 	LOAD_IFACE_FUNC( cl_funcs.pIN_MouseEvent, "IN_MouseEvent", true );
 	LOAD_IFACE_FUNC( cl_funcs.pIN_ClearStates, "IN_ClearStates", true );
 	LOAD_IFACE_FUNC( cl_funcs.pIN_Accumulate, "IN_Accumulate", true );
+
+	// Optional: only FWGS-based clients export these. Without them touch look
+	// and analog movement would have no client-side accumulator to drive.
+	s_pIN_ClientMoveEvent = reinterpret_cast< ClientMoveEventFn >(
+		Sys_GetProcAddress( hClientDLL, "IN_ClientMoveEvent" ) );
+	s_pIN_ClientLookEvent = reinterpret_cast< ClientLookEventFn >(
+		Sys_GetProcAddress( hClientDLL, "IN_ClientLookEvent" ) );
+
 	LOAD_IFACE_FUNC( cl_funcs.pCL_CreateMove, "CL_CreateMove", true );
 	LOAD_IFACE_FUNC( cl_funcs.pCL_IsThirdPerson, "CL_IsThirdPerson", true );
 	LOAD_IFACE_FUNC( cl_funcs.pCL_GetCameraOffsets, "CL_CameraOffset", true );
@@ -300,7 +337,12 @@ void ClientDLL_Init()
 	HookServerMsg( "ScreenFade", &V_ScreenFade );
 
 	
-	cl_funcs.pInitFunc( &cl_enginefuncs, CLDLL_INTERFACE_VERSION );
+	const int initResult = cl_funcs.pInitFunc( &cl_enginefuncs, CLDLL_INTERFACE_VERSION );
+	if( !initResult )
+	{
+		Android_Log( 6, "STAGE 23 client.dll rejected engine interface version %d", CLDLL_INTERFACE_VERSION );
+		Sys_Error( "client.dll rejected engine interface version %d", CLDLL_INTERFACE_VERSION );
+	}
 
 	ClientDLL_ClientMoveInit( &g_clmove );
 
@@ -327,6 +369,8 @@ void ClientDLL_Shutdown()
 	}
 
 	Q_memset( &cl_funcs, 0, sizeof( cl_funcs ) );
+	s_pIN_ClientMoveEvent = nullptr;
+	s_pIN_ClientLookEvent = nullptr;
 
 	Cvar_RemoveHudCvars();
 	Cmd_RemoveHudCmds();
@@ -542,6 +586,18 @@ void ClientDLL_IN_Accumulate()
 		if( cl_funcs.pIN_Accumulate )
 			cl_funcs.pIN_Accumulate();
 	}
+}
+
+void ClientDLL_IN_ClientMoveEvent( float forwardmove, float sidemove )
+{
+	if( fClientLoaded && s_pIN_ClientMoveEvent )
+		s_pIN_ClientMoveEvent( forwardmove, sidemove );
+}
+
+void ClientDLL_IN_ClientLookEvent( float relyaw, float relpitch )
+{
+	if( fClientLoaded && s_pIN_ClientLookEvent )
+		s_pIN_ClientLookEvent( relyaw, relpitch );
 }
 
 void ClientDLL_CalcRefdef( ref_params_t* pparams )
@@ -1050,19 +1106,39 @@ cvar_t* GetFirstCVarPtr()
 	return cvar_vars;
 }
 
-cmd_function_t* GetFirstCmdFunctionHandle()
+// The client interface exposes 32-bit command handles. Keep a small table so
+// the same ABI works on 64-bit Android where a pointer no longer fits in an
+// unsigned int.
+namespace
 {
-	return Cmd_GetFirstCmd();
+CUtlVector< cmd_function_t* > g_CmdHandleTable;
 }
 
-uintptr_t GetNextCmdFunctionHandle( uintptr_t cmdhandle )
+unsigned int GetFirstCmdFunctionHandle()
 {
-	return uintptr_t( reinterpret_cast<cmd_function_t*>( cmdhandle )->next );
+	g_CmdHandleTable.RemoveAll();
+
+	for( cmd_function_t* cmd = Cmd_GetFirstCmd(); cmd; cmd = cmd->next )
+	{
+		g_CmdHandleTable.AddToTail( cmd );
+	}
+
+	return g_CmdHandleTable.Count() ? 1u : 0u;
 }
 
-const char* GetCmdFunctionName(uintptr_t cmdhandle )
+unsigned int GetNextCmdFunctionHandle( unsigned int cmdhandle )
 {
-	return reinterpret_cast<cmd_function_t*>( cmdhandle )->name;
+	return cmdhandle > 0 && cmdhandle < (unsigned int)g_CmdHandleTable.Count() ? cmdhandle + 1 : 0u;
+}
+
+const char* GetCmdFunctionName( unsigned int cmdhandle )
+{
+	if( cmdhandle == 0 || cmdhandle > (unsigned int)g_CmdHandleTable.Count() )
+	{
+		return "";
+	}
+
+	return g_CmdHandleTable[ cmdhandle - 1 ]->name;
 }
 
 float hudGetClientOldTime()

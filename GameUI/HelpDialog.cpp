@@ -18,7 +18,7 @@ CHelpDialog::CHelpDialog()
 	m_pNeverShowAgain = new vgui2::CheckButton( this, "NeverShowButton", "#GameUI_NeverShowButton" );
 
 	SetTitle( "#GameUI_HalfLifeDesktopHelp", true );
-	LoadControlSettings( "Resource/DialogHelpIngame.res" );
+	LoadControlSettings( "resource/DialogHelpIngame.res" );
 }
 
 void CHelpDialog::OnClose()

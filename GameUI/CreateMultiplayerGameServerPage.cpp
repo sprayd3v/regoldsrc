@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -52,7 +52,7 @@ CCreateMultiplayerGameServerPage::CCreateMultiplayerGameServerPage( vgui2::Panel
 
 	m_pEnableBotsCheck = new CheckButton( this, "EnableBotsCheck", "enable bots" );
 
-	LoadControlSettings( "Resource/CreateMultiplayerGameServerPage.res" );
+	LoadControlSettings( "resource/CreateMultiplayerGameServerPage.res" );
 
 	LoadMapList();
 

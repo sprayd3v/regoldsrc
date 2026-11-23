@@ -23,7 +23,7 @@ COptionsSubMouse::COptionsSubMouse( vgui2::Panel* parent )
 	m_pMouseSensitivityLabel->AddActionSignalTarget( this );
 	m_pAutoAimCheckBox = new CCvarToggleCheckButton( this, "Auto-Aim", "#GameUI_AutoAim", "sv_aim" );
 
-	LoadControlSettings( "Resource\\OptionsSubMouse.res" );
+	LoadControlSettings( "resource/OptionsSubMouse.res" );
 
 	char buf[ 64 ];
 	snprintf( buf, ARRAYSIZE( buf ), " %.1f", engine->pfnGetCvarFloat( "sensitivity" ) );

@@ -136,6 +136,8 @@ extern int ClientDLL_GraphKeyDown( void );
 extern struct kbutton_s *ClientDLL_FindKey( const char *name );
 extern void ClientDLL_CAM_Think( void );
 extern void ClientDLL_IN_Accumulate( void );
+extern void ClientDLL_IN_ClientMoveEvent( float forwardmove, float sidemove );
+extern void ClientDLL_IN_ClientLookEvent( float relyaw, float relpitch );
 extern void ClientDLL_CalcRefdef( struct ref_params_s *pparams );
 extern int ClientDLL_AddEntity( int type, struct cl_entity_s *ent );
 extern void ClientDLL_CreateEntities( void );

@@ -20,6 +20,11 @@ COptionsSubVideo::COptionsSubVideo( vgui2::Panel* parent )
 	memset( &m_OrigSettings, 0, sizeof( m_OrigSettings ) );
 	memset( &m_CurrentSettings, 0, sizeof( m_CurrentSettings ) );
 
+	// These are passed to ComboBox::AddItem even when localization lookup fails.
+	// Always start with valid NUL-terminated strings.
+	memset( m_pszRenderNames, 0, sizeof( m_pszRenderNames ) );
+	memset( m_pszAspectName, 0, sizeof( m_pszAspectName ) );
+
 	m_pBrightnessSlider = new CCvarSlider( this, "Brightness", "#GameUI_Brightness", 0.0, 2.0, "brightness", false );
 	m_pGammaSlider = new CCvarSlider( this, "Gamma", "#GameUI_Gamma", 1.0, 3.0, "gamma", false );
 	
@@ -30,15 +35,27 @@ COptionsSubVideo::COptionsSubVideo( vgui2::Panel* parent )
 	m_pDetailTextures = new CCvarToggleCheckButton( this, "DetailTextures", "#GameUI_DetailTextures", "r_detailtextures" );
 	m_pVsync = new CCvarToggleCheckButton( this, "Vsync", "#GameUI_VSync", "gl_vsync" );
 
-	vgui2::localize()->ConvertUnicodeToANSI(
-		vgui2::localize()->Find( "#GameUI_AspectNormal" ),
-		m_pszAspectName[ 0 ],
-		ARRAYSIZE( m_pszAspectName[ 0 ] ) );
+	auto GetLocalizedComboLabel = []( const char* token, const char* fallback,
+		char* dst, int dstSize )
+	{
+		dst[ 0 ] = '\0';
 
-	vgui2::localize()->ConvertUnicodeToANSI(
-		vgui2::localize()->Find( "#GameUI_AspectWide" ),
-		m_pszAspectName[ 1 ],
-		ARRAYSIZE( m_pszAspectName[ 1 ] ) );
+		if( auto* text = vgui2::localize()->Find( token ) )
+		{
+			vgui2::localize()->ConvertUnicodeToANSI( text, dst, dstSize );
+		}
+
+		if( !dst[ 0 ] )
+		{
+			Q_strncpy( dst, fallback, dstSize );
+		}
+	};
+
+	GetLocalizedComboLabel( "#GameUI_AspectNormal", "Normal",
+		m_pszAspectName[ 0 ], ARRAYSIZE( m_pszAspectName[ 0 ] ) );
+
+	GetLocalizedComboLabel( "#GameUI_AspectWide", "Widescreen",
+		m_pszAspectName[ 1 ], ARRAYSIZE( m_pszAspectName[ 1 ] ) );
 
 	const auto iAspectNormal = m_pAspectRatio->AddItem( m_pszAspectName[ 0 ], nullptr );
 	const auto iAspectWide = m_pAspectRatio->AddItem( m_pszAspectName[ 1 ], nullptr );
@@ -55,10 +72,8 @@ COptionsSubVideo::COptionsSubVideo( vgui2::Panel* parent )
 		m_pAspectRatio->ActivateItem( iAspectNormal );
 	}
 
-	vgui2::localize()->ConvertUnicodeToANSI(
-		vgui2::localize()->Find( "#GameUI_OpenGL" ),
-		m_pszRenderNames[ 0 ],
-		ARRAYSIZE( m_pszRenderNames[ 0 ] ) );
+	GetLocalizedComboLabel( "#GameUI_OpenGL", "OpenGL",
+		m_pszRenderNames[ 0 ], ARRAYSIZE( m_pszRenderNames[ 0 ] ) );
 
 	m_pRenderer = new vgui2::ComboBox( this, "Renderer", 1, false );
 	m_pRenderer->AddItem( m_pszRenderNames[ 0 ], nullptr );
@@ -78,7 +93,7 @@ COptionsSubVideo::COptionsSubVideo( vgui2::Panel* parent )
 	//TODO: not consistent with OnResetData - Solokiller
 	m_pLowVideoDetail->SetSelected( m_CurrentSettings.vid_level == 0 );
 
-	LoadControlSettings( "Resource\\OptionsSubVideo.res" );
+	LoadControlSettings( "resource/OptionsSubVideo.res" );
 
 	PrepareResolutionList();
 
@@ -135,6 +150,9 @@ void COptionsSubVideo::PrepareResolutionList()
 	int count = 0;
 	gameuifuncs->GetVideoModes( &plist, &count );
 
+	if( !plist || count <= 0 || !m_pMode )
+		return;
+
 	m_pMode->DeleteAllItems();
 
 	int nItemsAdded = 0;
@@ -183,14 +201,12 @@ void COptionsSubVideo::PrepareResolutionList()
 	//If no items could be added, the current system probably doesn't support the resolutions at this aspect.
 	//Switch to the next aspect ratio and try again.
 	//TODO: this could end up in an infinite loop if no resolutions work - Solokiller
-	if( !nItemsAdded )
+	if( !nItemsAdded && m_pAspectRatio && m_pAspectRatio->GetItemCount() > 0 )
 	{
-		if( count )
-		{
-			m_bStartWidescreen = !m_bStartWidescreen;
-			m_pAspectRatio->ActivateItem( ( m_pAspectRatio->GetActiveItem() + 1 ) % m_pAspectRatio->GetItemCount() );
-			PrepareResolutionList();
-		}
+		m_bStartWidescreen = !m_bStartWidescreen;
+		m_pAspectRatio->ActivateItem( ( m_pAspectRatio->GetActiveItem() + 1 ) % m_pAspectRatio->GetItemCount() );
+		// Do not recurse: a mode list that matches neither aspect ratio would
+		// otherwise loop until the stack overflows.
 	}
 }
 
@@ -230,6 +246,9 @@ void COptionsSubVideo::SetCurrentResolutionComboItem()
 	vmode_t* plist = nullptr;
 	int count = 0;
 	gameuifuncs->GetVideoModes( &plist, &count );
+
+	if( !plist || count <= 0 || !m_pMode )
+		return;
 
 	for( int i = 0; i < count; ++i, ++plist )
 	{

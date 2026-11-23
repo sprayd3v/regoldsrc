@@ -117,7 +117,7 @@ const int MAX_EXT_DLLS = 50;
 
 struct functiontable_t
 {
-	uint32 pFunction;
+	uintptr_t pFunction;
 	char* pFunctionName;
 };
 
@@ -174,8 +174,8 @@ const char* GetRateRegistrySetting( const char* pchDef );
 
 const char* GetCurrentSteamAppName();
 
-const char* NameForFunction( uint32 function );
-uint32 FunctionFromName( const char* pName );
+const char* NameForFunction( void* function );
+void* FunctionFromName( const char* pName );
 
 void IN_ActivateMouse();
 void IN_DeactivateMouse();

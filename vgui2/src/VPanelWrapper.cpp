@@ -126,6 +126,9 @@ bool VPanelWrapper::HasParent( vgui2::VPANEL vguiPanel, vgui2::VPANEL potentialP
 
 bool VPanelWrapper::IsPopup( vgui2::VPANEL vguiPanel )
 {
+	if( !vguiPanel )
+		return false;
+
 	return reinterpret_cast<vgui2::VPanel*>( vguiPanel )->IsPopup();
 }
 

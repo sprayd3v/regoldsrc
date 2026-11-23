@@ -68,10 +68,10 @@ public:
 	virtual void Close(FileHandle_t file);
 
 	virtual void Seek(FileHandle_t file, int pos, FileSystemSeek_t seekType);
-	virtual size_t Tell(FileHandle_t file);
+	virtual unsigned int Tell(FileHandle_t file);
 
-	virtual size_t Size(FileHandle_t file);
-	virtual size_t Size(const char *pFileName);
+	virtual unsigned int Size(FileHandle_t file);
+	virtual unsigned int Size(const char *pFileName);
 
 	virtual bool IsOk(FileHandle_t file);
 

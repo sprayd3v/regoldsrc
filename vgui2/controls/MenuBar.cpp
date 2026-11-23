@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -221,9 +221,12 @@ void MenuBar::OnMenuClose()
 //-----------------------------------------------------------------------------
 // Purpose: Message map
 //-----------------------------------------------------------------------------
-void MenuBar::OnCursorEnteredMenuButton(int VPanel)
+void MenuBar::OnCursorEnteredMenuButton(uint64 VPanel)
 {
-	VPANEL menuButton = (VPANEL)VPanel;
+	VPANEL menuButton = static_cast<VPANEL>( VPanel );
+	if( !menuButton )
+		return;
+
 	// see if we had a menu open
 	for ( int i = 0; i < m_pMenuButtons.Count(); i++)
 	{

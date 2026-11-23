@@ -1,4 +1,5 @@
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include "client.h"
 #include "cl_main.h"
 #include "cl_parse.h"
@@ -121,6 +122,13 @@ cvar_t cl_fixtimerate = { const_cast<char*>("cl_fixtimerate"), const_cast<char*>
 
 cvar_t cl_logofile = { const_cast<char*>("cl_logofile"), const_cast<char*>("lambda"), FCVAR_ARCHIVE };
 cvar_t cl_logocolor = { const_cast<char*>("cl_logocolor"), const_cast<char*>("orange"), FCVAR_ARCHIVE };
+
+// The bundled HLSDK client does not register these Counter-Strike cvars, but
+// GameUI's multiplayer Options page reads them. Registering them here keeps the
+// controls populated and lets Cvar_Set persist user changes.
+cvar_t cl_crosshair_color = { const_cast<char*>("cl_crosshair_color"), const_cast<char*>("50 250 50"), FCVAR_ARCHIVE };
+cvar_t cl_crosshair_size = { const_cast<char*>("cl_crosshair_size"), const_cast<char*>("auto"), FCVAR_ARCHIVE };
+cvar_t cl_crosshair_translucent = { const_cast<char*>("cl_crosshair_translucent"), const_cast<char*>("1"), FCVAR_ARCHIVE };
 cvar_t cl_solid_players = { const_cast<char*>("cl_solid_players"), const_cast<char*>("1") };
 cvar_t cl_showfps = { const_cast<char*>("cl_showfps"), const_cast<char*>("0"), FCVAR_ARCHIVE };
 cvar_t cl_slisttimeout = { const_cast<char*>("cl_slist"), const_cast<char*>("10.0") };
@@ -1114,12 +1122,26 @@ qboolean CL_PrecacheResources()
 	if (fs_startup_timings.value != 0.0)
 		AddStartupTiming("begin CL_PrecacheResources()");
 
+	Android_Log( 4, "STAGE 25 CL_PrecacheResources begin" );
+
 	for (resource_t *pResource = cl.resourcesonhand.pNext; pResource != NULL && pResource != &cl.resourcesonhand; pResource = next)
 	{
 		next = pResource->pNext;
 
 		if (pResource->ucFlags & RES_PRECACHED)
 			continue;
+
+		// Malformed/corrupt resource data can carry an out-of-range index.
+		// Writing through it corrupts the precache arrays and crashes later.
+		if( ( pResource->type == t_model && ( pResource->nIndex < 0 || pResource->nIndex >= (int)ARRAYSIZE( cl.model_precache ) ) ) ||
+			( pResource->type == t_sound && ( pResource->nIndex < 0 || pResource->nIndex >= (int)ARRAYSIZE( cl.sound_precache ) ) ) ||
+			( pResource->type == t_eventscript && ( pResource->nIndex < 0 || pResource->nIndex >= (int)ARRAYSIZE( cl.event_precache ) ) ) )
+		{
+			Android_Log( 6, "STAGE 25 invalid resource index=%d type=%d file='%s'; ignoring",
+				pResource->nIndex, (int)pResource->type, pResource->szFileName );
+			pResource->ucFlags |= RES_PRECACHED;
+			continue;
+		}
 
 		switch (pResource->type)
 		{
@@ -1213,6 +1235,8 @@ qboolean CL_PrecacheResources()
 		}
 	}
 
+	Android_Log( 4, "STAGE 25 CL_PrecacheResources end" );
+
 	if (fs_startup_timings.value == 0.0)
 		return true;
 
@@ -1225,7 +1249,7 @@ void CL_MoveToOnHandList(resource_t *pResource)
 {
 	if (pResource)
 	{
-		// перемещение ресурса из двухсвязного списка "необходимых" в "имеющиеся"
+		// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ "пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ" пїЅ "пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ"
 		CL_RemoveFromResourceList(pResource);
 		CL_AddToResourceList(pResource, &cl.resourcesonhand);
 	}
@@ -2542,7 +2566,7 @@ int CL_DriftInterpolationAmount(int goal)
 		g_flInterpolationAmount += diff;
 	}
 
-	// ТЦК та МСЕК за гроші пропонують варіанти
+	// пїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	float msec = g_flInterpolationAmount * 1000.f;
 
 	return clamp((int)msec, 0, 100);
@@ -2679,7 +2703,7 @@ void CL_Move()
 
 	// Write a clc_move message
 	MSG_WriteByte(&buf, clc_move);
-	// сохранение позиции для последующего заполнения двух байт (размера и хэша)
+	// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ (пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅ)
 	szbefore = buf.cursize + 1;
 	MSG_WriteByte(&buf, 0);
 	MSG_WriteByte(&buf, 0);
@@ -3117,6 +3141,9 @@ void CL_Init()
 	Cvar_RegisterVariable(&dev_overview);
 	Cvar_RegisterVariable(&cl_logofile);
 	Cvar_RegisterVariable(&cl_logocolor);
+	Cvar_RegisterVariable(&cl_crosshair_color);
+	Cvar_RegisterVariable(&cl_crosshair_size);
+	Cvar_RegisterVariable(&cl_crosshair_translucent);
 	Cvar_RegisterVariable(&cl_mousegrab);
 	Cvar_RegisterVariable(&m_rawinput);
 	Cvar_RegisterVariable(&cl_filterstuffcmd);

@@ -19,13 +19,13 @@ BEGIN_SRC( TIER1_SOURCE_FILES "Source Files" )
 		"DataManager.cpp"
 		"Diff.cpp"
 		"generichash.cpp"
-		"interface.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:interface.cpp>"
 		"JobThread.cpp"
 		"KeyValues.cpp"
 		"MemPool.cpp"
 		"MemStack.cpp"
 		"netadr.cpp"
-		"processor_detect.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:processor_detect.cpp>"
 		"RangeCheckedVar.cpp"
 		"StringPool.cpp"
 		"strtools.cpp"
@@ -93,7 +93,7 @@ BEGIN_SRC( TIER1_HEADER_FILES "Header Files" )
 END_SRC( TIER1_HEADER_FILES "Header Files" )
 
 add_library(
-	tier1 STATIC
+	tier1 ${REGOLDSRC_LIB_TYPE}
 	${TIER1_SOURCE_FILES} ${TIER1_HEADER_FILES}
 )
 set_property(

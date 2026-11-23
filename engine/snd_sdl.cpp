@@ -55,6 +55,12 @@ qboolean SNDDMA_Init(void)
 	}
 
 	s_submittedBytes = 0;
+
+	// The common mixer in snd_mix.cpp/snd_dma.cpp writes through shm, not
+	// through the backend-local dma object. Windows' DirectSound backend does
+	// this in SNDDMA_Init; the SDL backend must do it as well.
+	shm = &dma;
+
 	SDL_PauseAudioDevice(s_audioDev, 0);
 	return true;
 }
@@ -97,4 +103,5 @@ void SNDDMA_Shutdown(void)
 		free(dma.buffer);
 		dma.buffer = NULL;
 	}
+	shm = NULL;
 }

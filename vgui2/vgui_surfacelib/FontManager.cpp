@@ -97,12 +97,7 @@ CFontManager::CFontManager()
 	m_FontAmalgams.AddToTail();
 	m_Win32Fonts.EnsureCapacity(MAX_INITIAL_FONTS);
 
-#if defined(LINUX) && !defined(__ANDROID__)
-	FT_Error error = FT_Init_FreeType(&library);
-	if (error)
-		Error("Unable to initalize freetype library, is it installed?");
-	m_pFontDataHelper = NULL;
-#endif
+	// Font backends (Win32 GDI / FreeType) initialize themselves on demand.
 
 	// setup our text locale
 	setlocale(LC_CTYPE, "");
@@ -115,9 +110,6 @@ CFontManager::~CFontManager()
 {
 	ClearAllFonts();
 	m_FontAmalgams.RemoveAll();
-#if defined(LINUX) && !defined(__ANDROID__)
-	FT_Done_FreeType(library);
-#endif
 }
 
 void CFontManager::SetLanguage( const char* language )
@@ -155,6 +147,9 @@ int CFontManager::GetFontByName( const char* name )
 
 font_t* CFontManager::GetFontForChar(vgui2::HFont font, wchar_t ch)
 {
+	if (!m_FontAmalgams.IsValidIndex(font))
+		return NULL;
+
 	return m_FontAmalgams[ font ].GetFontForChar( ch );
 }
 
@@ -181,11 +176,17 @@ void CFontManager::GetCharABCwide( vgui2::HFont font, int ch, int& a, int& b, in
 
 int CFontManager::GetFontTall( vgui2::HFont font )
 {
+	if (!m_FontAmalgams.IsValidIndex(font))
+		return 0;
+
 	return m_FontAmalgams[ font ].GetFontHeight();
 }
 
 int CFontManager::GetFontAscent( vgui2::HFont font, wchar_t wch )
 {
+	if (!m_FontAmalgams.IsValidIndex(font))
+		return 0;
+
 	font_t *winFont = m_FontAmalgams[font].GetFontForChar(wch);
 	if (winFont)
 	{
@@ -331,42 +332,6 @@ font_t* CFontManager::CreateOrFindWin32Font(const char* windowsFontName, int tal
 		i = m_Win32Fonts.AddToTail();
 		m_Win32Fonts[i] = NULL;
 
-#ifdef LINUX
-		int memSize = 0;
-		void *pchFontData = m_pFontDataHelper(windowsFontName, memSize, NULL);
-
-		if (!pchFontData)
-		{
-			// If we didn't find the font data in the font cache, then get the font filename...
-			char *filename = CLinuxFont::GetFontFileName(windowsFontName, flags);
-			if (filename)
-			{
-				// ... and try to add it to the font cache.
-				pchFontData = m_pFontDataHelper(windowsFontName, memSize, filename);
-				free(filename);
-			}
-		}
-
-		if (pchFontData)
-		{
-			m_Win32Fonts[i] = new font_t();
-			if (m_Win32Fonts[i]->CreateFromMemory(windowsFontName, pchFontData, memSize, tall, weight, blur, scanlines, flags))
-			{
-				// add to the list
-				winFont = m_Win32Fonts[i];
-			}
-		}
-
-		if (!winFont)
-		{
-			// failed to create, remove
-			if (m_Win32Fonts[i])
-				delete m_Win32Fonts[i];
-			m_Win32Fonts.Remove(i);
-			return NULL;
-		}
-
-#else
 		m_Win32Fonts[i] = new font_t();
 		if (m_Win32Fonts[i]->Create(windowsFontName, tall, weight, blur, scanlines, flags))
 		{
@@ -380,7 +345,6 @@ font_t* CFontManager::CreateOrFindWin32Font(const char* windowsFontName, int tal
 			m_Win32Fonts.Remove(i);
 			return NULL;
 		}
-#endif
 
 	}
 

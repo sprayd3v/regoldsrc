@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:	All of our code is completely Unicode.  Instead of char, you should
 //			use wchar, uint8, or char8, as explained below.
@@ -76,7 +76,7 @@ typedef wchar_t wchar;
 #define _ftprintf fprintf
 #define _vsntprintf vsnprintf
 #define _tprintf printf
-#define _sntprintf _snprintf
+#define _sntprintf snprintf
 #define _T(s) s
 #endif
 

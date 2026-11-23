@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <signal.h>
 #include "interface.h"
+#include "../common/android_support.h"
 
 #ifndef _WIN32
 #ifndef __debugbreak
@@ -134,12 +135,21 @@ static void *Sys_GetProcAddress( const char *pModuleName, const char *pName )
 // hlds_run wants to use this function 
 void *Sys_GetProcAddress( void *pModuleHandle, const char *pName )
 {
+	if( !pName || !*pName || !pModuleHandle )
+		return NULL;
+
+	// Never trap on a malformed symbol name. Entity classnames come from BSP
+	// data and must not be able to crash the engine (or read past their end).
 	const char* pch = pName;
-	while (*pch)
+	for( int i = 0; i < 256 && *pch; ++i, ++pch )
 	{
-		if (!isalnum(*pch) && *pch != '_') __debugbreak();
-		pch++;
-	};
+		const unsigned char c = static_cast<unsigned char>( *pch );
+		if( ( !isalnum( c ) && c != '_' ) || c >= 0x80 )
+			return NULL;
+	}
+	if( *pch )
+		return NULL;
+
 #if defined ( _WIN32 )
 	return GetProcAddress( (HINSTANCE)pModuleHandle, pName );
 #else
@@ -163,10 +173,10 @@ CSysModule	*Sys_LoadModule( const char *pModuleName )
 	if ( pModuleName[0] != '/' )
 	{
 		char szCwd[1024];
-		char szAbsoluteModuleName[1024];
+		szCwd[0] = 0;
 
 		getcwd( szCwd, sizeof( szCwd ) );
-		if ( szCwd[ strlen( szCwd ) - 1 ] == '/' )
+		if ( szCwd[0] != '\0' && szCwd[ strlen( szCwd ) - 1 ] == '/' )
 			szCwd[ strlen( szCwd ) - 1 ] = 0;
 
 		_snprintf( szAbsoluteModuleName, sizeof(szAbsoluteModuleName), "%s/%s", szCwd, pModuleName );
@@ -176,7 +186,7 @@ CSysModule	*Sys_LoadModule( const char *pModuleName )
 	else
 	{
 		_snprintf( szAbsoluteModuleName, sizeof(szAbsoluteModuleName), "%s", pModuleName );
-		 hDLL = dlopen( pModuleName, RTLD_NOW );
+		 hDLL = dlopen( szAbsoluteModuleName, RTLD_NOW );
 	}
 #endif
 
@@ -191,7 +201,10 @@ CSysModule	*Sys_LoadModule( const char *pModuleName )
 		_snprintf( str, sizeof(str), "%s.dylib", szAbsoluteModuleName );
 		hDLL = dlopen(str, RTLD_NOW);		
 #else
-		printf("Error:%s\n",dlerror());
+		const char* dlError = dlerror();
+		printf("Error:%s\n", dlError ? dlError : "unknown dlopen error" );
+		Android_Log(6, "Sys_LoadModule: dlopen('%s') failed: %s",
+			szAbsoluteModuleName, dlError ? dlError : "unknown error");
 		_snprintf( str, sizeof(str), "%s.so", szAbsoluteModuleName );
 		hDLL = dlopen(str, RTLD_NOW);
 #endif

@@ -12,10 +12,6 @@
 
 #ifdef WIN32
 #include "common/winheaders.h"
-#else
-//TODO: verify that this works - Solokiller
-#warning "Verify that Q_UCS2ToUTF8 works"
-#include <iconv>
 #endif
 
 //NOTE: this file is in engine/ in the original engine, but since this is based off of Source SDK 2013, it's in tier1.
@@ -604,20 +600,30 @@ int Q_UCS2ToUTF8( const uchar16* pUCS2, int cubSrcInBytes, char* pUTF8, int cubD
 		nullptr, nullptr
 	);
 #else
-#warning "Verify that this works"
-	char* pIn = ( char * ) pUCS2;
-	size_t nLenUnicde = cubSrcInBytes;
-	char* pOut = pUTF8;
-	size_t nMaxUTF8 = cubDestSizeInBytes;
+	// Portable UCS-2LE to UTF-8 conversion. iconv is not available on Android.
+	result = 0;
 
-	int result = -1;
-
-	auto cd = iconv_open( "UTF-8", "UCS-2LE" );
-
-	if( cd )
+	if( cubDestSizeInBytes > 0 )
 	{
-		result = iconv( cd, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
-		iconv_close( cd );
+		const size_t nChars = cubSrcInBytes > 0
+			? static_cast<size_t>( cubSrcInBytes ) / sizeof( uchar16 ) : 0;
+
+		for( size_t i = 0; i < nChars && pUCS2[ i ]; ++i )
+		{
+			const uchar32 uVal = static_cast<uchar32>( pUCS2[ i ] );
+
+			if( !Q_IsValidUChar32( uVal ) )
+				continue;
+
+			const int nLen = Q_UChar32ToUTF8Len( uVal );
+			if( result + nLen + 1 > ( int )cubDestSizeInBytes )
+				break;
+
+			result += Q_UChar32ToUTF8( uVal, pUTF8 + result );
+		}
+
+		pUTF8[ result ] = '\0';
+		result++;
 	}
 #endif
 

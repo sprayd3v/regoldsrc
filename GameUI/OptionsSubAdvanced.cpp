@@ -11,7 +11,7 @@ COptionsSubAdvanced::COptionsSubAdvanced( vgui2::Panel* parent )
 	m_pContentCheckButton = new vgui2::CheckButton( this, "ContentlockButton", "#GameUI_ContentLock" );
 	m_pContentCheckButton->SetCommand( "ContentControl" );
 
-	LoadControlSettings( "Resource\\OptionsSubAdvanced.res" );
+	LoadControlSettings( "resource/OptionsSubAdvanced.res" );
 
 	m_pContentControlDialog = new CContentControlDialog( parent );
 	m_pContentControlDialog->AddActionSignalTarget( this );

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">REGoldSrc</string>
+    <string name="launcher_title">REGoldSrc</string>
+    <string name="launcher_subtitle">Select your Valve / Steam folder, then launch the engine.</string>
+    <string name="path_label">GAME FOLDER</string>
+    <string name="path_hint">/storage/emulated/0/Steam/steamapps/common/Half-Life</string>
+    <string name="pick_folder">Choose Valve / Steam folder</string>
+    <string name="launch_engine">Launch engine</string>
+    <string name="grant_all_files">Grant all-files access (Android 11+)</string>
+    <string name="grant_legacy">Grant legacy storage permission</string>
+    <string name="launcher_note">The folder is saved locally. A SAF tree permission is kept when your DocumentsUI provider supports it. INTERNET and vibration are install-time permissions.</string>
+    <string name="choose_folder_first">Choose or type a game folder first.</string>
+    <string name="folder_selected">Folder selected</string>
+    <string name="status_path">Path:</string>
+    <string name="status_none">none</string>
+    <string name="status_all_files">All-files access:</string>
+    <string name="status_legacy">Legacy storage:</string>
+    <string name="status_tree">Saved tree permission:</string>
+    <string name="status_granted">granted</string>
+    <string name="status_missing">not granted</string>
+    <string name="all_files_not_needed">Not needed on this Android version.</string>
+    <string name="all_files_unavailable">No all-files settings activity found.</string>
+</resources>

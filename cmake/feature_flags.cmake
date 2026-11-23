@@ -30,5 +30,8 @@ function( is_feature_enabled featureflag retval )
 endfunction()
 
 #set_feature( HL25 )
-set_feature( HL25_WEBM_PLAYER )
+# WebM needs the prebuilt vpx/ogg/webm stack, which is not available on Android.
+if( NOT ANDROID )
+	set_feature( HL25_WEBM_PLAYER )
+endif()
 #set_feature( ORIGINAL_VALVE_BUGS )

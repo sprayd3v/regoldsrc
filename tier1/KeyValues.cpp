@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -444,7 +444,11 @@ bool KeyValues::LoadFromFile( IBaseFileSystem *filesystem, const char *resourceN
 
 	FileHandle_t f = filesystem->Open(resourceName, "rb", pathID);
 	if (!f)
+	{
+		Warning("KeyValues::LoadFromFile: failed to open '%s' (pathID '%s')\n",
+			resourceName, pathID ? pathID : "");
 		return false;
+	}
 
 	s_LastFileLoadingFrom = resourceName;
 
@@ -991,11 +995,11 @@ uint64 KeyValues::GetUint64( const char *keyName, uint64 defaultValue )
 		switch ( dat->m_iDataType )
 		{
 		case TYPE_STRING:
-			return atoi(dat->m_pszValue);
+			return strtoull( dat->m_pszValue, NULL, 10 );
 		case TYPE_WSTRING:
 			return wcstoull( dat->m_pwszValue, NULL, 10 );
 		case TYPE_FLOAT:
-			return (int)dat->m_flValue;
+			return static_cast<uint64>( dat->m_flValue );
 		case TYPE_UINT64:
 			return *((uint64 *)dat->m_pszValue);
 		case TYPE_INT:

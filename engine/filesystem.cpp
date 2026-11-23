@@ -36,7 +36,7 @@ bool FileSystem_Init( char *basedir, void *voidfilesystemFactory )
 {
 	g_FileSystemFactory = reinterpret_cast<CreateInterfaceFn>( voidfilesystemFactory );
 
-	strcpy( s_pBaseDir, basedir );
+	snprintf( s_pBaseDir, sizeof( s_pBaseDir ), "%s", basedir ? basedir : "" );
 	host_parms.basedir = s_pBaseDir;
 
 	if( !g_FileSystemFactory )
@@ -89,7 +89,7 @@ bool BEnabledHDAddon()
 	return registry->ReadInt( "hdmodels", 1 ) > 0;
 }
 
-#define FS_FILENAME_MAX 128
+#define FS_FILENAME_MAX 1024
 
 void FileSystem_AddDirectory( bool bReadOnly, const char* pszPathID, const char* pszFormat, ... )
 {
@@ -228,7 +228,7 @@ void CheckLiblistForFallbackDir( const char *pGameDir, bool bLanguage, const cha
 			if( strcmp( "valve", szFallback ) )
 			{
 				char* pszLangFilename = new char[ FS_FILENAME_MAX ];
-				snprintf( pszLangFilename, FS_FILENAME_MAX - 1, "Resource/%s_%%language%%.txt", szFallback );
+				snprintf( pszLangFilename, FS_FILENAME_MAX - 1, "resource/%s_%%language%%.txt", szFallback );
 				pszLangFilename[ FS_FILENAME_MAX - 1 ] = '\0';
 				g_fallbackLocalizationFiles.AddToTail( pszLangFilename );
 				//Recursively include fallback directories for the games that are being used as a fallback.

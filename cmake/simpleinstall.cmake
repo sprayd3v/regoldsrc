@@ -12,6 +12,12 @@ if( ${IS_POSIX} )
 endif()
 
 function( install_library )
+	if( ANDROID )
+		# Android libraries are staged directly from the CMake build tree by
+		# android/build_engine.ps1; CMake install rules are not used.
+		return()
+	endif()
+
 	cmake_parse_arguments(
 		ARGS
 		""

@@ -10,9 +10,9 @@ set( VGUI2_CONTROLS_SOURCE_FILES )
 BEGIN_SRC( VGUI2_CONTROLS_SOURCE_FILES "Source Files" )
 	SRC_GRP(
 		SOURCES
-		"${SRCDIR}/public/FileSystem_Helpers.cpp"
-		"${SRCDIR}/tier1/CharacterSet.cpp"
-		"${SRCDIR}/vgui2/src/vgui_key_translation.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/FileSystem_Helpers.cpp>"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/tier1/CharacterSet.cpp>"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/vgui2/src/vgui_key_translation.cpp>"
 		"AnimatingImagePanel.cpp"
 		"AnimationController.cpp"
 		"BitmapImagePanel.cpp"
@@ -147,7 +147,7 @@ BEGIN_SRC( VGUI2_CONTROLS_HEADER_FILES "Header Files" )
 END_SRC( VGUI2_CONTROLS_HEADER_FILES "Header Files" )
 
 add_library(
-	vgui2_controls STATIC
+	vgui2_controls ${REGOLDSRC_LIB_TYPE}
 	${VGUI2_CONTROLS_SOURCE_FILES} ${VGUI2_CONTROLS_HEADER_FILES}
 )
 set_property(

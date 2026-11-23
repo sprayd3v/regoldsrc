@@ -22,7 +22,7 @@ BEGIN_SRC( TIER0_SOURCE_FILES "Source Files" )
 		"minidump.cpp"
 		"platform.cpp"
 		"pme.cpp"
-		"testthread.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:testthread.cpp>"
 		"thread.cpp"
 		"threadtools.cpp"
 		"tier0.cpp"
@@ -76,7 +76,7 @@ BEGIN_SRC( TIER0_HEADER_FILES "Header Files" )
 END_SRC( TIER0_HEADER_FILES "Header Files" )
 
 add_library(
-	tier0 SHARED
+	tier0 ${REGOLDSRC_LIB_TYPE}
 	${TIER0_SOURCE_FILES} ${TIER0_HEADER_FILES}
 )
 install_library(

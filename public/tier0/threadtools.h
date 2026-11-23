@@ -1,4 +1,4 @@
-//========== Copyright © 2005, Valve Corporation, All rights reserved. ========
+//========== Copyright ï¿½ 2005, Valve Corporation, All rights reserved. ========
 //
 // Purpose: A collection of utility classes to simplify thread handling, and
 //			as much as possible contain portability problems. Here avoiding 
@@ -597,6 +597,8 @@ protected:
 #elif POSIX
 	pthread_mutex_t	m_Mutex;
 	pthread_cond_t	m_Condition;
+	bool			m_bManualReset;
+	bool			m_bSignaled;
 #else
 #error "Implement me"
 #endif
@@ -829,6 +831,8 @@ private:
 		CThread *     pThread;
 #ifdef _WIN32
 		CThreadEvent *pInitCompleteEvent;
+#elif POSIX
+		CThreadEvent *pInitCompleteEvent;
 #endif
 		bool *        pfInitSuccess;
 	};
@@ -844,6 +848,8 @@ private:
 	ThreadId_t m_threadId;
 #elif POSIX
 	pthread_t m_threadId;
+	volatile bool m_bRunning;
+	bool m_bJoined;
 #endif
 	int		m_result;
 	char	m_szName[32];

@@ -121,54 +121,102 @@ struct BMPQuad
 
 int VGui_LoadBMP(FileHandle_t file, byte* buffer, int bufsize, int* width, int* height)
 {
-	BITMAPFILEHEADER bmfHeader;
+	if( !buffer || !width || !height || bufsize < 4 )
+		return 0;
 
-	DWORD dwFileSize = FS_Size(file);
+	BITMAPFILEHEADER bmfHeader = {};
+	const int fileSize = static_cast<int>( FS_Size( file ) );
+	const int minHeaderSize = static_cast<int>( sizeof( BITMAPFILEHEADER ) + sizeof( BITMAPINFOHEADER ) );
 
-	FS_Read(&bmfHeader, sizeof(BITMAPFILEHEADER), 1, file);
-
-	int success = false;
-
-	if (bmfHeader.bfType == BMP_TYPE)
+	if( fileSize < minHeaderSize ||
+		FS_Read( &bmfHeader, sizeof( bmfHeader ), 1, file ) != static_cast<int>( sizeof( bmfHeader ) ) ||
+		bmfHeader.bfType != BMP_TYPE )
 	{
-		DWORD dwBitsSize = dwFileSize - sizeof(BITMAPFILEHEADER);
-
-		char* pDIB = (char*)malloc(dwBitsSize);
-
-		FS_Read(pDIB, dwBitsSize, 1, file);
-
-		*width = ((BITMAPINFO*)pDIB)->bmiHeader.biWidth;
-		*height = ((BITMAPINFO*)pDIB)->bmiHeader.biHeight;
-
-		int readWidth = *width;
-
-		if (*width & 3)
-			readWidth += (readWidth + 4) % 4;
-
-		RGBQUAD* pPalette = ((BITMAPINFO*)pDIB)->bmiColors;
-		byte* src = (byte*)pDIB + bmfHeader.bfOffBits - sizeof(bmfHeader);
-
-		//Convert into an RGBA format.
-		for (int y = 0; y < *height; y++)
-		{
-			for (int x = 0; x < *width; x++)
-			{
-				int offs = x + readWidth * (*height - y - 1);
-				char* dst = (char*)&buffer[4 * x + 4 * y * *width];
-
-				dst[0] = pPalette[src[offs]].rgbRed;
-				dst[1] = pPalette[src[offs]].rgbGreen;
-				dst[2] = pPalette[src[offs]].rgbBlue;
-				dst[3] = 0xFF;
-			}
-		}
-
-		free(pDIB);
-
-		success = true;
+		FS_Close( file );
+		return 0;
 	}
 
-	FS_Close(file);
+	const int dibSize = fileSize - static_cast<int>( sizeof( BITMAPFILEHEADER ) );
+	if( dibSize < static_cast<int>( sizeof( BITMAPINFOHEADER ) ) || dibSize > 64 * 1024 * 1024 )
+	{
+		FS_Close( file );
+		return 0;
+	}
 
-	return success;
+	char* pDIB = static_cast<char*>( malloc( dibSize ) );
+	if( !pDIB )
+	{
+		FS_Close( file );
+		return 0;
+	}
+
+	if( FS_Read( pDIB, dibSize, 1, file ) != dibSize )
+	{
+		free( pDIB );
+		FS_Close( file );
+		return 0;
+	}
+
+	BITMAPINFO* pInfo = reinterpret_cast<BITMAPINFO*>( pDIB );
+	const BITMAPINFOHEADER& header = pInfo->bmiHeader;
+
+	int w = static_cast<int>( header.biWidth );
+	int h = static_cast<int>( header.biHeight );
+	const bool topDown = h < 0;
+	if( h < 0 )
+		h = -h;
+
+	// The old code trusted every header field and the ignored bufsize, so a
+	// bad logo BMP could write far past the caller's 512x512 RGBA buffer.
+	if( header.biSize < sizeof( BITMAPINFOHEADER ) || w <= 0 || h <= 0 ||
+		w > 4096 || h > 4096 || header.biPlanes != 1 ||
+		header.biBitCount != 8 || header.biCompression != 0 ||
+		static_cast<long long>( w ) * h * 4 > bufsize )
+	{
+		free( pDIB );
+		FS_Close( file );
+		return 0;
+	}
+
+	const int headerBytes = static_cast<int>( header.biSize );
+	const int pixelOffset = static_cast<int>( bmfHeader.bfOffBits ) -
+		static_cast<int>( sizeof( BITMAPFILEHEADER ) );
+	const int paletteBytes = 256 * static_cast<int>( sizeof( RGBQUAD ) );
+	const int rowBytes = ( ( w + 3 ) / 4 ) * 4;
+
+	if( pixelOffset < headerBytes + paletteBytes ||
+		pixelOffset < 0 || pixelOffset > dibSize ||
+		static_cast<long long>( pixelOffset ) + static_cast<long long>( rowBytes ) * h > dibSize )
+	{
+		free( pDIB );
+		FS_Close( file );
+		return 0;
+	}
+
+	RGBQUAD* pPalette = reinterpret_cast<RGBQUAD*>( pDIB + headerBytes );
+	const byte* src = reinterpret_cast<const byte*>( pDIB + pixelOffset );
+
+	for( int y = 0; y < h; ++y )
+	{
+		const int srcRow = topDown ? y : ( h - y - 1 );
+		const byte* row = src + rowBytes * srcRow;
+
+		for( int x = 0; x < w; ++x )
+		{
+			const byte index = row[ x ];
+			byte* dst = buffer + 4 * ( x + y * w );
+
+			dst[ 0 ] = pPalette[ index ].rgbRed;
+			dst[ 1 ] = pPalette[ index ].rgbGreen;
+			dst[ 2 ] = pPalette[ index ].rgbBlue;
+			dst[ 3 ] = 0xFF;
+		}
+	}
+
+	*width = w;
+	*height = h;
+
+	free( pDIB );
+	FS_Close( file );
+	return 1;
 }

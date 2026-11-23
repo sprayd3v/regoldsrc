@@ -19,7 +19,11 @@
 #define VK_RETURN -1
 #endif
 
-#include <external\SDL2\include\SDL2\SDL.h>
+#if defined(__ANDROID__)
+#include <SDL.h>
+#else
+#include <external/SDL2/include/SDL2/SDL.h>
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

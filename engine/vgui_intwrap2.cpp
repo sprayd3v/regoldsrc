@@ -50,6 +50,12 @@ void VGuiWrap2_Startup()
 
 	staticUIFuncs = (IBaseUI*)(engineFactory(BASEUI_INTERFACE_VERSION, NULL));
 
+	if( !staticUIFuncs )
+	{
+		Con_Printf( const_cast<char*>( "BASEUI interface unavailable; VGUI2 startup skipped.\n" ) );
+		return;
+	}
+
 	staticUIFuncs->Initialize(factories, ARRAYSIZE(factories));
 	staticUIFuncs->Start(&cl_enginefuncs, CLDLL_INTERFACE_VERSION);
 

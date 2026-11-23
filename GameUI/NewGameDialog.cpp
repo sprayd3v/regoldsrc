@@ -31,7 +31,7 @@ CNewGameDialog::CNewGameDialog( vgui2::Panel* parent )
 	auto pCancelButton = new vgui2::Button( this, "Cancel", "#GameUI_Cancel" );
 	pCancelButton->SetCommand( "Close" );
 
-	LoadControlSettings( "Resource\\NewGameDialog.res" );
+	LoadControlSettings( "resource/NewGameDialog.res" );
 }
 
 void CNewGameDialog::OnClose()

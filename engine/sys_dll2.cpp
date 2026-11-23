@@ -21,6 +21,8 @@
 #include "quakedef.h"
 
 #include "cdll_int.h"
+#include "cmd.h"
+#include "../common/android_support.h"
 
 #include "vgui2/src/vgui_key_translation.h"
 
@@ -710,12 +712,118 @@ void ClearIOStates()
 	ClientDLL_ClearStates();
 }
 
+#ifdef __ANDROID__
+// A missing default map must not be queued as a console command: the engine
+// treats "map <name>" as a fatal setup error on some game data sets.
+static bool Android_MapExists( const char* mapName )
+{
+	if( !mapName || !*mapName )
+		return false;
+
+	for( const char* p = mapName; *p; ++p )
+	{
+		if( *p == '/' || *p == '\\' || *p == '.' )
+			return false;
+	}
+
+	char path[ 256 ];
+	snprintf( path, sizeof( path ), "maps/%.128s.bsp", mapName );
+
+	FileHandle_t file = FS_Open( path, "rb" );
+	if( file == FILESYSTEM_INVALID_HANDLE )
+		return false;
+
+	FS_Close( file );
+	return true;
+}
+
+static bool Android_StartupLineIsSafe( const char* line, size_t length )
+{
+	const char* p = line;
+	const char* end = line + length;
+
+	while( p < end && ( *p == ' ' || *p == '\t' || *p == '\r' ) )
+		++p;
+
+	if( static_cast<size_t>( end - p ) < 3 || strncmp( p, "map", 3 ) )
+		return true;
+
+	p += 3;
+	if( p >= end || ( *p != ' ' && *p != '\t' ) )
+		return true;
+
+	while( p < end && ( *p == ' ' || *p == '\t' ) )
+		++p;
+
+	const char* nameStart = p;
+	while( p < end && *p != ' ' && *p != '\t' && *p != '\r' )
+		++p;
+
+	char mapName[ 129 ];
+	const size_t nameLength = static_cast<size_t>( p - nameStart );
+	if( nameLength == 0 || nameLength >= sizeof( mapName ) )
+		return false;
+
+	memcpy( mapName, nameStart, nameLength );
+	mapName[ nameLength ] = '\0';
+
+	if( mapName[ 0 ] == '"' && mapName[ nameLength - 1 ] == '"' )
+	{
+		memmove( mapName, mapName + 1, nameLength - 2 );
+		mapName[ nameLength - 2 ] = '\0';
+	}
+
+	return Android_MapExists( mapName );
+}
+
+static void Android_FilterStartupCommands( const char* src, char* dst, size_t dstSize )
+{
+	dst[ 0 ] = '\0';
+
+	if( !src || !*src || dstSize < 2 )
+		return;
+
+	size_t used = 0;
+	const char* p = src;
+
+	while( *p && used + 1 < dstSize )
+	{
+		const char* newline = strchr( p, '\n' );
+		const size_t length = newline ? static_cast<size_t>( newline - p ) : strlen( p );
+
+		if( Android_StartupLineIsSafe( p, length ) )
+		{
+			const size_t copyLength = length < dstSize - used - 1 ? length : dstSize - used - 1;
+			memcpy( dst + used, p, copyLength );
+			used += copyLength;
+
+			if( used + 1 < dstSize && ( used == 0 || dst[ used - 1 ] != '\n' ) )
+				dst[ used++ ] = '\n';
+		}
+		else
+		{
+			Android_Log( 4, "STAGE 15 skipping unavailable startup command: %.*s",
+				static_cast<int>( length ), p );
+		}
+
+		if( !newline )
+			break;
+
+		p = newline + 1;
+	}
+
+	dst[ used ] = '\0';
+}
+#endif
+
 int RunListenServer(void* instance, char* basedir, char* cmdline, char* postRestartCmdLineArgs, CreateInterfaceFn launcherFactory, CreateInterfaceFn filesystemFactory)
 {
 	static char OrigCmd[1024];
 
+	Android_Log( 4, "STAGE 05 RunListenServer entered" );
+
 	g_pPostRestartCmdLineArgs = postRestartCmdLineArgs;
-	strcpy(OrigCmd, cmdline);
+	snprintf(OrigCmd, sizeof(OrigCmd), "%s", cmdline ? cmdline : "");
 
 	TraceInit("Sys_InitArgv( OrigCmd )", "Sys_ShutdownArgv()", 0);
 	Sys_InitArgv(OrigCmd);
@@ -737,26 +845,55 @@ int RunListenServer(void* instance, char* basedir, char* cmdline, char* postRest
 
 	TraceInit("FileSystem_Init(basedir, (void *)filesystemFactory)", "FileSystem_Shutdown()", 0);
 
+	Android_Log( 4, "STAGE 06 FileSystem_Init" );
 	if (FileSystem_Init(basedir, (void*)filesystemFactory))
 	{
+		Android_Log( 4, "STAGE 07 FileSystem_Init ok" );
 		VideoMode_Create();
 
 		result = ENGRUN_UNSUPPORTED_VIDEOMODE;
 		registry->WriteInt("CrashInitializingVideoMode", 1);
 
+		Android_Log( 4, "STAGE 08 videomode->Init" );
 		if (videomode->Init(instance))
 		{
+			Android_Log( 4, "STAGE 09 videomode->Init ok" );
 			result = ENGRUN_CHANGED_VIDEOMODE;
 			registry->WriteInt("CrashInitializingVideoMode", 0);
 
+			Android_Log( 4, "STAGE 11 game->Init" );
 			if (game->Init(instance))
 			{
+				Android_Log( 4, "STAGE 11 game->Init ok" );
 				result = ENGRUN_UNSUPPORTED_VIDEOMODE;
 
+				Android_Log( 4, "STAGE 12 eng->Load" );
 				if (eng->Load(false, basedir, cmdline))
 				{
+					Android_Log( 4, "STAGE 12 eng->Load ok" );
 					videomode->PlayStartupSequence();
 
+#ifdef __ANDROID__
+					// Launcher-configured startup commands (one per line). Cbuf_AddText
+					// takes a mutable buffer, so copy the JNI-owned string first.
+					const char* startupCommands = Android_GetStartupCommands();
+					if( startupCommands && *startupCommands )
+					{
+						static char androidStartupCommands[ 4096 + 1 ];
+						Android_FilterStartupCommands( startupCommands, androidStartupCommands,
+							sizeof( androidStartupCommands ) );
+						if( *androidStartupCommands )
+							Cbuf_AddText( androidStartupCommands );
+					}
+
+					// Android has no physical console key, so keep the console open
+					// from startup instead of relying on a touch gesture.
+					static char androidShowConsole[] = "toggleconsole\n";
+					Cbuf_AddText( androidShowConsole );
+					Android_Log( 4, "STAGE 16 startup commands queued" );
+#endif
+
+					Android_Log( 4, "STAGE 18 entering frame loop" );
 					while (true)
 					{
 						game->SleepUntilInput(0);
@@ -765,6 +902,10 @@ int RunListenServer(void* instance, char* basedir, char* cmdline, char* postRest
 							break;
 
 						eng->Frame();
+
+						static int s_iFrameCount = 0;
+						if( s_iFrameCount++ == 0 )
+							Android_Log( 4, "STAGE 29 first eng->Frame() completed" );
 					}
 
 					result = eng->GetQuitting() != IEngine::QUIT_TODESKTOP ? ENGRUN_CHANGED_VIDEOMODE : ENGRUN_QUITTING;

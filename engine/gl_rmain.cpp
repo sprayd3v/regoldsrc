@@ -94,7 +94,7 @@ extern cvar_t v_lambert;
 
 #define DEG2RAD( a ) ( a * M_PI ) / 180.0F
 
-void ProjectPointOnPlane( vec_t* dst, const vec_t* p, const vec_t* normal )
+static void R_ProjectPointOnPlane( vec_t* dst, const vec_t* p, const vec_t* normal )
 {
 	float d;
 	vec3_t n;
@@ -116,7 +116,7 @@ void ProjectPointOnPlane( vec_t* dst, const vec_t* p, const vec_t* normal )
 /*
 ** assumes "src" is normalized
 */
-void PerpendicularVector( vec_t* dst, const vec_t* src )
+static void R_PerpendicularVector( vec_t* dst, const vec_t* src )
 {
 	int	pos;
 	int i;
@@ -140,7 +140,7 @@ void PerpendicularVector( vec_t* dst, const vec_t* src )
 	/*
 	** project the point onto the plane defined by src
 	*/
-	ProjectPointOnPlane(dst, tempvec, src);
+	R_ProjectPointOnPlane(dst, tempvec, src);
 
 	/*
 	** normalize the result
@@ -149,7 +149,7 @@ void PerpendicularVector( vec_t* dst, const vec_t* src )
 }
 
 
-void RotatePointAroundVector( vec_t* dst, const vec_t* dir, const vec_t* point, float degrees )
+static void R_RotatePointAroundVector( vec_t* dst, const vec_t* dir, const vec_t* point, float degrees )
 {
 	float	m[3][3];
 	float	im[3][3];
@@ -163,7 +163,7 @@ void RotatePointAroundVector( vec_t* dst, const vec_t* dir, const vec_t* point, 
 	vf[1] = dir[1];
 	vf[2] = dir[2];
 
-	PerpendicularVector(vr, dir);
+	R_PerpendicularVector(vr, dir);
 	CrossProduct(vr, vf, vup);
 
 	m[0][0] = vr[0];
@@ -1407,13 +1407,13 @@ void R_SetFrustum( void )
 	fovy = CalcFov(fovx, glwidth, glheight);
 
 	// rotate VPN right by FOV_X/2 degrees
-	RotatePointAroundVector(frustum[0].normal, vup, vpn, -(90 - scr_fov_value / 2));
+	R_RotatePointAroundVector(frustum[0].normal, vup, vpn, -(90 - scr_fov_value / 2));
 	// rotate VPN left by FOV_X/2 degrees
-	RotatePointAroundVector(frustum[1].normal, vup, vpn, 90 - scr_fov_value / 2);
+	R_RotatePointAroundVector(frustum[1].normal, vup, vpn, 90 - scr_fov_value / 2);
 	// rotate VPN up by FOV_X/2 degrees
-	RotatePointAroundVector(frustum[2].normal, vright, vpn, 90 - fovy / 2);
+	R_RotatePointAroundVector(frustum[2].normal, vright, vpn, 90 - fovy / 2);
 	// rotate VPN down by FOV_X/2 degrees
-	RotatePointAroundVector(frustum[3].normal, vright, vpn, -(90 - fovy / 2));
+	R_RotatePointAroundVector(frustum[3].normal, vright, vpn, -(90 - fovy / 2));
 
 	for (i = 0; i < 4; i++)
 	{
@@ -1729,6 +1729,20 @@ void R_Clear( void )
 {
 	R_ForceCVars(cl.maxclients > 1);
 
+#ifdef __ANDROID__
+	// Guarantee a visible framebuffer on Android. If the sky or world fails
+	// to draw (missing assets, GLES1 incompatibility, failed map load) the
+	// old path cleared only depth, leaving an untouched/black color buffer.
+	// Sky and world geometry still overwrite these pixels where they draw.
+	qglClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+	qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	gldepthmin = 0;
+	gldepthmax = 1;
+	qglDepthFunc(GL_LEQUAL);
+	qglDepthRange(gldepthmin, gldepthmax);
+	return;
+#endif
+
 	if (r_mirroralpha.value != 1.0)
 	{
 		if (gl_clear.value)
@@ -1800,7 +1814,10 @@ void R_LoadOverviewSpriteModel( model_t* mod, unsigned char* pdata, int XTiles, 
 
 	numframes = XTiles * yTiles;
 	
-	size = 8 * numframes + 28;
+	// mspriteframedesc_t is 16 bytes on arm64; the old 8*numframes+28
+	// constant was a 32-bit assumption and overflowed the hunk block.
+	size = static_cast<int>( sizeof( msprite_t ) - sizeof( mspriteframedesc_t ) ) +
+		static_cast<int>( sizeof( mspriteframedesc_t ) ) * numframes;
 	psprite = (msprite_t*)Hunk_AllocName(size, mod->name);
 	mod->cache.data = psprite;
 

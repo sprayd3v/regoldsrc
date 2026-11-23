@@ -222,7 +222,8 @@ vgui2::HPanel CVGui::PanelToHandle( vgui2::VPANEL panel )
 
 	auto listEntry = reinterpret_cast<vgui2::VPanel*>( panel )->GetListEntry();
 
-	return ( listEntry << 16 ) + m_PanelList[ listEntry ].m_iSerialNumber;
+	return ( static_cast<vgui2::HPanel>( listEntry ) << 16 ) |
+		static_cast<vgui2::HPanel>( m_PanelList[ listEntry ].m_iSerialNumber );
 }
 
 vgui2::VPANEL CVGui::HandleToPanel( vgui2::HPanel index )

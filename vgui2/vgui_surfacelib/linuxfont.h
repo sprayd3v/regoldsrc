@@ -1,13 +1,21 @@
-// linuxfont.h - FreeType-less font implementation for Android/Linux.
+// linuxfont.h - FreeType backed VGUI font implementation for Android/Linux.
 //
 // Mirrors the CWin32Font interface so the shared VGUI surfacelib code can use
-// it. This is a functional placeholder: it produces a deterministic bitmap per
-// glyph. A real FreeType/SDL_ttf backend can replace GetCharRGBA later without
-// touching the rest of the UI code.
+// it. Glyph metrics and masks come from FreeType, so VGUI menus, HUD text and
+// localization strings render with real glyphs on Android.
 #ifndef VGUI2_VGUI_SURFACELIB_LINUXFONT_H
 #define VGUI2_VGUI_SURFACELIB_LINUXFONT_H
 
 #include <tier0/platform.h>
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
+
+// compat/windows.h defines GetCharABCWidths as a Win32 API macro. Keep the
+// FreeType font method name intact in both declarations and definitions.
+#ifdef GetCharABCWidths
+#undef GetCharABCWidths
+#endif
 
 class CLinuxFont
 {
@@ -28,8 +36,16 @@ public:
 	bool GetUnderlined();
 	bool HasChar( int ch );
 
+	// FreeType library is shared by all font instances.
+	static FT_Library GetLibrary();
+	static void ShutdownLibrary();
+
 private:
-	char m_szName[128];
+	bool EnsureFace( bool bold );
+	const char* ChooseFontFile( bool bold ) const;
+
+private:
+	char m_szName[ 128 ];
 	int  m_iTall;
 	int  m_iWeight;
 	int  m_iFlags;
@@ -38,6 +54,8 @@ private:
 	int  m_iMaxCharWidth;
 	bool m_bUnderlined;
 	bool m_bValid;
+
+	FT_Face m_Face;
 };
 
 #endif // VGUI2_VGUI_SURFACELIB_LINUXFONT_H

@@ -129,7 +129,7 @@ typedef struct enginefuncs_s
 	void		(*pfnAngleVectors)			(const float *rgflVector, float *forward, float *right, float *up);
 	edict_t*	(*pfnCreateEntity)			(void);
 	void		(*pfnRemoveEntity)			(edict_t* e);
-	edict_t*	(*pfnCreateNamedEntity)		(int className);
+	edict_t*	(*pfnCreateNamedEntity)		(string_t className);
 	void		(*pfnMakeStatic)			(edict_t *ent);
 	int			(*pfnEntIsOnFloor)			(edict_t *e);
 	int			(*pfnDropToFloor)			(edict_t* e);
@@ -172,8 +172,8 @@ typedef struct enginefuncs_s
 	void*		(*pfnPvAllocEntPrivateData)	(edict_t *pEdict, int32 cb);
 	void*		(*pfnPvEntPrivateData)		(edict_t *pEdict);
 	void		(*pfnFreeEntPrivateData)	(edict_t *pEdict);
-	const char*	(*pfnSzFromIndex)			(int iString);
-	int			(*pfnAllocString)			(const char *szValue);
+	const char*	(*pfnSzFromIndex)			(string_t iString);
+	string_t	(*pfnAllocString)			(const char *szValue);
 	struct entvars_s*	(*pfnGetVarsOfEnt)			(edict_t *pEdict);
 	edict_t*	(*pfnPEntityOfEntOffset)	(int iEntOffset);
 	int			(*pfnEntOffsetOfPEntity)	(const edict_t *pEdict);
@@ -184,8 +184,8 @@ typedef struct enginefuncs_s
 	int			(*pfnRegUserMsg)			(const char *pszName, int iSize);
 	void		(*pfnAnimationAutomove)		(const edict_t* pEdict, float flTime);
 	void		(*pfnGetBonePosition)		(const edict_t* pEdict, int iBone, float *rgflOrigin, float *rgflAngles );
-	uint32 (*pfnFunctionFromName)	( const char *pName );
-	const char *(*pfnNameForFunction)		( uint32 function );
+	void* (*pfnFunctionFromName)	( const char *pName );
+	const char *(*pfnNameForFunction)		( void *function );
 	void		(*pfnClientPrintf)			( edict_t* pEdict, PRINT_TYPE ptype, const char *szMsg ); // JOHN: engine callbacks so game DLL can print messages to individual clients
 	void		(*pfnServerPrint)			( const char *szMsg );
 	const char *(*pfnCmd_Args)				( void );		// these 3 added 
@@ -296,6 +296,11 @@ typedef struct enginefuncs_s
 	void (*pfnQueryClientCvarValue)( const edict_t *player, const char *cvarName );
 	void (*pfnQueryClientCvarValue2)( const edict_t *player, const char *cvarName, int requestID );
 	int (*pfnCheckParm)( const char *pchCmdLineToken, char **ppnext );
+
+	// FWGS HLSDK builds expect the post-8279 interface tail. Keep the
+	// marshal layout identical to hlsdk-portable/engine/eiface.h so the
+	// bundled libhl.so receives the right callbacks.
+	edict_t* (*pfnPEntityOfEntIndexAllEntities)( int iEntIndex );
 } enginefuncs_t;
 
 

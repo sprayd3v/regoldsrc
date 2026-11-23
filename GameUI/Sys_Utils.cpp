@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -60,9 +60,9 @@ WHANDLE Sys_FindWindow(const char *className, const char *windowName)
 	return (WHANDLE)::FindWindow(className, windowName);
 }
 
-void Sys_EnumWindows(void *callbackFunction, int lparam)
+void Sys_EnumWindows( SysEnumWindowsCallback_t callbackFunction, int lparam )
 {
-	::EnumWindows((WNDENUMPROC)callbackFunction, lparam);
+	::EnumWindows( (WNDENUMPROC)callbackFunction, lparam );
 }
 
 #ifndef _XBOX

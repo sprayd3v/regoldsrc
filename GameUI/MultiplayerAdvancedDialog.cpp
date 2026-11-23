@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -67,7 +67,7 @@ CMultiplayerAdvancedDialog::CMultiplayerAdvancedDialog( vgui2::Panel *parent ) :
 
 	CreateControls();
 
-	LoadControlSettings( "Resource\\MultiplayerAdvancedDialog.res" );
+	LoadControlSettings( "resource/MultiplayerAdvancedDialog.res" );
 	//TODO: not in GoldSource - Solokiller
 	//MoveToCenterOfScreen();
 	//SetSizeable( false );
@@ -503,7 +503,7 @@ CMultiplayerAdvancedPage::CMultiplayerAdvancedPage( vgui2::Panel* parent )
 	m_pDescription->TransferCurrentValues();
 	CreateControls();
 
-	LoadControlSettings( "Resource\\MultiplayerAdvancedPage.res" );
+	LoadControlSettings( "resource/MultiplayerAdvancedPage.res" );
 }
 
 void CMultiplayerAdvancedPage::OnResetData()

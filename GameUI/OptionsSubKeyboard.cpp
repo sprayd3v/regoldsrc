@@ -16,7 +16,7 @@
 #include "vcontrolslistpanel.h"
 
 //TODO: refactor so engine versions are in shared file - Solokiller
-SDL_Keycode GetSDLKeycodeFromEngineKey( int iKey )
+static SDL_Keycode GetSDLKeycodeFromEngineKey( int iKey )
 {
 	SDL_Scancode code = SDL_SCANCODE_UNKNOWN;
 
@@ -132,7 +132,7 @@ SDL_Keycode GetSDLKeycodeFromEngineKey( int iKey )
 	return SDL_GetKeyFromScancode( code );
 }
 
-int GetEngineKeyFromSDLScancode( SDL_Scancode code )
+static int GetEngineKeyFromSDLScancode( SDL_Scancode code )
 {
 	switch( code )
 	{
@@ -279,7 +279,7 @@ COptionsSubKeyboard::COptionsSubKeyboard( vgui2::Panel* parent )
 	m_pSetBindingButton = new vgui2::Button( this, "ChangeKeyButton", "" );
 	m_pClearBindingButton = new vgui2::Button( this, "ClearKeyButton", "" );
 
-	LoadControlSettings( "Resource/OptionsSubKeyboard.res" );
+	LoadControlSettings( "resource/OptionsSubKeyboard.res" );
 
 	m_pSetBindingButton->SetEnabled( false );
 	m_pClearBindingButton->SetEnabled( false );
@@ -482,6 +482,8 @@ void COptionsSubKeyboard::OnKeyCodePressed( vgui2::KeyCode code )
 			{
 				// find the current binding and remove it
 				KeyValues *kv = m_pKeyBindList->GetItemData( r );
+				if( !kv )
+					return;
 
 				const char *key = kv->GetString( "Key", NULL );
 				if( key && *key )
@@ -556,12 +558,12 @@ void COptionsSubKeyboard::ParseActionDescriptions()
 			data = engine->COM_ParseFile( data, token );
 			if( !token[ 0 ] )
 				break;
-			strcpy( szBinding, token );
+			Q_strncpy( szBinding, token, sizeof( szBinding ) );
 
 			data = engine->COM_ParseFile( data, token );
 			if( !token[ 0 ] )
 				break;
-			strcpy( szDescription, token );
+			Q_strncpy( szDescription, token, sizeof( szDescription ) );
 
 			if( szDescription[ 0 ] != '=' )
 			{
@@ -604,7 +606,8 @@ KeyValues* COptionsSubKeyboard::GetItemForBinding( const char* binding )
 
 		if( pData )
 		{
-			if( !stricmp( pData->FindKey( bindingSymbol )->GetString(), binding ) )
+			auto pBindingKey = pData->FindKey( bindingSymbol );
+			if( pBindingKey && !stricmp( pBindingKey->GetString(), binding ) )
 				return pData;
 		}
 	}

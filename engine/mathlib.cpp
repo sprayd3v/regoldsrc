@@ -5,7 +5,9 @@
 #include "mathlib.h"
 #include "quakedef.h"
 #include "sys.h"
+#if defined( __i386__ ) || defined( __x86_64__ )
 #include <immintrin.h>
+#endif
 
 // FPU control words
 uint32_t ceil_cw = 0;

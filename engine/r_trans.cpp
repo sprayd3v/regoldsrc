@@ -35,9 +35,25 @@ void R_DestroyObjects()
 
 void R_AllocObjects(int nMax)
 {
+	if (nMax <= 0)
+	{
+		R_DestroyObjects();
+		return;
+	}
+
 	if (transObjects)
+	{
 		Con_Printf(const_cast<char*>("Transparent objects reallocate\n"));
+		Mem_Free(transObjects);
+		transObjects = NULL;
+	}
+
 	transObjects = (transObjRef *)Mem_Malloc(sizeof(transObjRef) * nMax);
+	if (!transObjects)
+	{
+		Sys_Error("R_AllocObjects: out of memory for %d transparent objects", nMax);
+		return;
+	}
 	Q_memset(transObjects, 0, sizeof(transObjRef) * nMax);
 	maxTransObjs = nMax;
 }
@@ -47,8 +63,11 @@ void AppendTEntity(cl_entity_t *pEnt)
 	float   dist;
 	vec3_t  v;
 
+	if (!pEnt || !pEnt->model || !transObjects || maxTransObjs <= 0)
+		return;
+
 	if (numTransObjs >= maxTransObjs)
-		Sys_Error("AddTentity: Too many objects");
+		return;
 
 	VectorAdd(pEnt->model->mins, pEnt->model->maxs, v);
 	VectorScale(v, 0.5, v);
@@ -448,7 +467,7 @@ void R_DrawTEntitiesOnList(qboolean clientOnly)
 							d_drawspans = D_DrawTranslucentTexture;
 							break;
 							//case kRenderGlow:
-							// а в 0.52 здесь была процедура!
+							// пїЅ пїЅ 0.52 пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ!
 							//	break;
 						case kRenderTransAlpha:
 							d_drawspans = D_DrawTransHoles;

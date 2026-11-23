@@ -1,5 +1,7 @@
 #include "quakedef.h"
 
+#include "../common/android_support.h"
+
 #include <SDL2/SDL.h>
 
 #include <html/ichromehtmlwrapper.h>
@@ -203,6 +205,47 @@ static void CheckModState()
 	s_lastModifierCode = state;
 }
 
+static void UpdateVGuiCursorFromSDLMouse( int x, int y )
+{
+	if( VideoMode_IsWindowed() )
+	{
+		g_InputInternal->InternalCursorMoved( x, y );
+		return;
+	}
+
+	auto pWindow = reinterpret_cast<SDL_Window*>( game->GetMainWindow() );
+
+	int wW = 1;
+	int wH = 1;
+	if( pWindow )
+		SDL_GetWindowSize( pWindow, &wW, &wH );
+
+	if( wW <= 0 )
+		wW = 1;
+	if( wH <= 0 )
+		wH = 1;
+
+	int vW = 1;
+	int vH = 1;
+	VideoMode_GetCurrentVideoMode( &vW, &vH, nullptr );
+
+	if( vW <= 0 )
+		vW = 1;
+	if( vH <= 0 )
+		vH = 1;
+
+	const double scaleX = static_cast<double>( vW ) / static_cast<double>( wW );
+	const double scaleY = static_cast<double>( vH ) / static_cast<double>( wH );
+
+	const int relX = static_cast<int>( floor( x * scaleX ) );
+	const int relY = static_cast<int>( floor( y * scaleY ) );
+
+	const double flX = static_cast<double>( relX - vW / 2 ) * ( GetXMouseAspectRatioAdjustment() - 1.0 ) + relX;
+	const double flY = static_cast<double>( relY - vH / 2 ) * ( GetYMouseAspectRatioAdjustment() - 1.0 ) + relY;
+
+	g_InputInternal->InternalCursorMoved( static_cast<int>( floor( flX ) ), static_cast<int>( floor( flY ) ) );
+}
+
 void BaseUISurface::AppHandler( void* event, void* userData )
 {
 	SDL_Event ev = *reinterpret_cast<SDL_Event*>( event );
@@ -211,28 +254,7 @@ void BaseUISurface::AppHandler( void* event, void* userData )
 	{
 	case SDL_MOUSEMOTION:
 		{
-			if( VideoMode_IsWindowed() )
-			{
-				g_InputInternal->InternalCursorMoved( ev.motion.x, ev.motion.y );
-			}
-			else
-			{
-				auto pWindow = reinterpret_cast<SDL_Window*>( game->GetMainWindow() );
-			
-				int wW, wT;
-				SDL_GetWindowSize( pWindow, &wW, &wT );
-
-				int vW, vT;
-				VideoMode_GetCurrentVideoMode( &vW, &vT, nullptr );
-
-				const int relX = static_cast<int>( floor( ev.motion.x * ( static_cast<double>( vW ) / wW ) ) );
-				const int relY = static_cast<int>( floor( ev.motion.y * ( static_cast<double>( vT ) / wT ) ) );
-
-				const double flX = static_cast<double>( relX - vW / 2 ) * ( GetXMouseAspectRatioAdjustment() - 1.0 ) + relX;
-				const double flY = static_cast<double>( relY - vT / 2 ) * ( GetYMouseAspectRatioAdjustment() - 1.0 ) + relY;
-
-				g_InputInternal->InternalCursorMoved( static_cast<int>( floor( flX ) ), static_cast<int>( floor( flY ) ) );
-			}
+			UpdateVGuiCursorFromSDLMouse( ev.motion.x, ev.motion.y );
 
 			m_deltax += ev.motion.xrel;
 			m_deltay += ev.motion.yrel;
@@ -248,6 +270,10 @@ void BaseUISurface::AppHandler( void* event, void* userData )
 	case SDL_MOUSEBUTTONDOWN:
 	case SDL_MOUSEBUTTONUP:
 		{
+			// VGUI hit-testing uses the cached cursor, so refresh it before
+			// press/release. Synthetic touch-to-mouse events rely on this.
+			UpdateVGuiCursorFromSDLMouse( ev.button.x, ev.button.y );
+
 			const auto mouseCode = SDLMouseButtonToVGUI2MouseCode( ev.button.button );
 
 			if( ev.type != SDL_MOUSEBUTTONDOWN )
@@ -258,9 +284,12 @@ void BaseUISurface::AppHandler( void* event, void* userData )
 			{
 				if( m_bGotMouseButtonDown )
 				{
+					const int deltaX = ev.button.x - m_MouseButtonDownX;
+					const int deltaY = ev.button.y - m_MouseButtonDownY;
+
 					if( sdl_double_click_time.value >= ( ev.button.timestamp - m_MouseButtonDownTimeStamp ) &&
-						sdl_double_click_size.value >= static_cast<double>( ev.button.x - m_MouseButtonDownX ) &&
-						sdl_double_click_size.value >= static_cast<double>( ev.button.y - m_MouseButtonDownY ) )
+						sdl_double_click_size.value >= static_cast<double>( deltaX < 0 ? -deltaX : deltaX ) &&
+						sdl_double_click_size.value >= static_cast<double>( deltaY < 0 ? -deltaY : deltaY ) )
 					{
 						m_bGotMouseButtonDown = false;
 						g_InputInternal->InternalMouseDoublePressed( mouseCode );
@@ -1128,6 +1157,13 @@ void BaseUISurface::PaintTraverse( vgui2::VPANEL panel )
 	if( _restrictedPanel )
 		targetPanel = _restrictedPanel;
 
+	static int s_iLogCount = 0;
+	if( s_iLogCount++ < 12 )
+	{
+		Android_Log( 4, "SURF_TRAVERSE restricted=%d targetIsEmbedded=%d",
+			_restrictedPanel ? 1 : 0, targetPanel == GetEmbeddedPanel() ? 1 : 0 );
+	}
+
 	for( int i = 0; i < staticPopupList.Count(); ++i )
 	{
 		vgui2::ipanel()->Render_SetPopupVisible( staticPopupList[ i ], false );
@@ -1228,38 +1264,15 @@ bool BaseUISurface::HasCursorPosFunctions()
 
 void BaseUISurface::SurfaceGetCursorPos( int& x, int& y )
 {
-	SDL_GetMouseState( &x, &y );
-
-	if( !VideoMode_IsWindowed() )
+	// SDL's physical mouse state is stale for synthetic touch-to-mouse events.
+	// VGUI's cached cursor position is updated by every mouse/touch motion.
+	if( g_InputInternal )
 	{
-		int wWidth, wHeight;
-		SDL_GetWindowSize(
-			reinterpret_cast<SDL_Window*>( game->GetMainWindow() ),
-			&wWidth,
-			&wHeight );
-		
-		int width, height;
-		VideoMode_GetCurrentVideoMode( &width, &height, nullptr );
-
-		const int iScaledX = static_cast<int>( floor( x * ( width / wWidth ) ) );
-		const int iScaledY = static_cast<int>( floor( y * ( height / wHeight ) ) );
-
-		x = static_cast<int>(
-				floor( 
-					static_cast<double>( iScaledX ) + 
-					( iScaledX - width / 2 ) * 
-					( GetXMouseAspectRatioAdjustment() - 1.0 )
-				)
-			);
-
-		y = static_cast<int>(
-			floor(
-				static_cast<double>( iScaledY ) +
-				( iScaledY - height / 2 ) *
-				( GetYMouseAspectRatioAdjustment() - 1.0 )
-			)
-		);
+		g_InputInternal->GetCursorPosition( x, y );
+		return;
 	}
+
+	SDL_GetMouseState( &x, &y );
 }
 
 void BaseUISurface::SurfaceSetCursorPos( int x, int y )
@@ -1275,8 +1288,10 @@ void BaseUISurface::SurfaceSetCursorPos( int x, int y )
 		int width, height;
 		VideoMode_GetCurrentVideoMode( &width, &height, nullptr );
 
-		const int iScaledX = static_cast<int>( floor( x * ( width / wWidth ) ) );
-		const int iScaledY = static_cast<int>( floor( y * ( height / wHeight ) ) );
+		const int safeWidth = wWidth > 0 ? wWidth : 1;
+		const int safeHeight = wHeight > 0 ? wHeight : 1;
+		const int iScaledX = static_cast<int>( floor( x * ( static_cast<double>( width ) / safeWidth ) ) );
+		const int iScaledY = static_cast<int>( floor( y * ( static_cast<double>( height ) / safeHeight ) ) );
 
 		x = static_cast<int>(
 			floor(

@@ -26,7 +26,7 @@ BEGIN_SRC( VGUI2_SURFACELIB_HEADER_FILES "Header Files" )
 END_SRC( VGUI2_SURFACELIB_HEADER_FILES "Header Files" )
 
 add_library(
-	vgui2_surfacelib STATIC
+	vgui2_surfacelib ${REGOLDSRC_LIB_TYPE}
 	${VGUI2_SURFACELIB_SOURCE_FILES} ${VGUI2_SURFACELIB_HEADER_FILES}
 )
 set_property(
@@ -44,6 +44,8 @@ target_include_directories(
 	"${SRCDIR}/public/tier0"
 	"${SRCDIR}/public/vgui"
 	"${SRCDIR}/public/vgui_controls"
+	"${SRCDIR}/common"
+	$<$<BOOL:${ANDROID}>:${SRCDIR}/external/freetype-src/include>
 )
 
 target_compile_definitions(
@@ -54,3 +56,7 @@ target_compile_definitions(
 	MINMAX
 	ALTERNATE_LE
 )
+
+if( ANDROID )
+	target_link_libraries( vgui2_surfacelib PUBLIC freetype )
+endif()

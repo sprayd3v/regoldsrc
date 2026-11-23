@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -95,7 +95,7 @@ extern "C" { extern int _heapmin(); }
 //-----------------------------------------------------------------------------
 // Purpose: finds a particular interface in the factory set
 //-----------------------------------------------------------------------------
-IBaseInterface* InitializeInterface( const char* interfaceName, CreateInterfaceFn* factoryList, int numFactories )
+static IBaseInterface* InitializeInterface( const char* interfaceName, CreateInterfaceFn* factoryList, int numFactories )
 {
 	IBaseInterface* retval;
 

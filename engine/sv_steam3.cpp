@@ -551,6 +551,9 @@ int CSteam3Client::InitiateGameConnection( void *pData, int cbMaxData,
 										   uint64 steamID, 
 										   uint32 unIPServer, uint16 usPortServer, bool bSecure )
 {
+	if (!SteamUser())
+		return 0;
+
 	return SteamUser()->InitiateGameConnection( pData, cbMaxData, 
 												steamID, 
 												unIPServer, usPortServer, bSecure );
@@ -558,6 +561,9 @@ int CSteam3Client::InitiateGameConnection( void *pData, int cbMaxData,
 
 void CSteam3Client::TerminateConnection( uint32 unIPServer, uint16 usPortServer )
 {
+	if (!SteamUser())
+		return;
+
 	SteamUser()->TerminateGameConnection( unIPServer, usPortServer );
 }
 
@@ -606,6 +612,12 @@ void CSteam3Client::OnGameOverlayActivated( GameOverlayActivated_t *pGameOverlay
 
 void Steam_InitClient()
 {
+#ifdef __ANDROID__
+	// No Steamworks runtime is available on Android. Skipping this prevents
+	// CSteam3Client::InitClient() from calling Sys_Error() after the local
+	// SteamAPI_Init() stub returns false.
+	return;
+#endif
 	s_Steam3Client.InitClient();
 }
 
@@ -629,11 +641,20 @@ bool ISteamApps_BIsSubscribedApp( AppId_t appid )
 
 void Steam_GSTerminateGameConnection(uint32 unIPServer, uint16 usPortServer)
 {
+	if (!SteamUser())
+		return;
+
 	SteamUser()->TerminateGameConnection(ntohl(unIPServer), ntohs(usPortServer));
 }
 
 void Steam_Activate()
 {
+#ifdef __ANDROID__
+	// Never create CSteam3Server here: its Activate() would call the false
+	// SteamGameServer_Init() stub and abort startup with "Unable to
+	// initialize Steam." Android runs HL as a plain offline/LAN game.
+	return;
+#endif
 	if (!Steam3Server())
 	{
 		s_Steam3Server = new CSteam3Server();
@@ -662,11 +683,17 @@ void Steam_SetCVar(const char *pchKey, const char *pchValue)
 
 int Steam_GSInitiateGameConnection(void *pData, int cbMaxData, uint64 steamID, uint32 unIPServer, uint16 usPortServer, qboolean bSecure)
 {
+	if (!SteamUser())
+		return 0;
+
 	return Steam3Client()->InitiateGameConnection(pData, cbMaxData, steamID, unIPServer, usPortServer, bSecure != 0);
 }
 
 uint64 Steam_GSGetSteamID()
 {
+	if (!Steam3Server())
+		return 0;
+
 	return Steam3Server()->GetSteamID();
 }
 
@@ -674,16 +701,25 @@ qboolean Steam_GSBSecure()
 {
 	//useless call
 	Steam3Server();
+	if (!SteamGameServer())
+		return false;
+
 	return SteamGameServer()->BSecure();
 }
 
 qboolean Steam_GSBLoggedOn()
 {
+	if (!Steam3Server() || !SteamGameServer())
+		return false;
+
 	return Steam3Server()->BLoggedOn() && SteamGameServer()->BLoggedOn();
 }
 
 qboolean Steam_GSBSecurePreference()
 {
+	if (!Steam3Server())
+		return false;
+
 	return Steam3Server()->BWantsSecure();
 }
 
@@ -713,6 +749,9 @@ uint64 Steam_StringToSteamID(const char *pStr)
 
 const char *Steam_GetGSUniverse()
 {
+	if (!Steam3Server())
+		return "";
+
 	CSteamID steamID(Steam3Server()->GetSteamID());
 	switch (steamID.GetEUniverse())
 	{
@@ -782,7 +821,13 @@ void Master_SetMaster_f()
 
 void Steam_HandleIncomingPacket(byte *data, int len, int fromip, uint16 port)
 {
-	SteamGameServer()->HandleIncomingPacket(data, len, fromip, port);
+	// Android uses a null SteamGameServer() stub. SV_ReadPackets calls this
+	// unconditionally for every UDP packet, so the interface must be checked.
+	ISteamGameServer* pServer = SteamGameServer();
+	if( !pServer )
+		return;
+
+	pServer->HandleIncomingPacket(data, len, fromip, port);
 }
 
 const char* Steam_GetCommunityName()

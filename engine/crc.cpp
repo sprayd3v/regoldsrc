@@ -328,6 +328,9 @@ int CRC_MapFile( CRC32_t* crcvalue, char* pszFileName )
 	return 1;
 }
 
+#if !defined( __ANDROID__ )
+// tier1 provides the MD5 implementation on Android. The engine-local copy
+// collides with it once everything is linked into a single .so.
 // The four core functions - F1 is optimized somewhat
 // #define F1(x, y, z) (x & y | ~x & z)
 #define F1(x, y, z) (z ^ (x & (y ^ z)))
@@ -547,6 +550,7 @@ void MD5Final( unsigned char digest[ 16 ], MD5Context_t *ctx )
 	memcpy( digest, ctx->buf, 16 );
 	memset( ctx, 0, sizeof( *ctx ) );        /* In case it's sensitive */
 }
+#endif // !__ANDROID__
 
 BOOL MD5_Hash_File( unsigned char digest[ 16 ], char *pszFileName, int bUsefopen, int bSeed, unsigned int seed[ 4 ] )
 {
@@ -570,7 +574,7 @@ BOOL MD5_Hash_File( unsigned char digest[ 16 ], char *pszFileName, int bUsefopen
 
 		while( 1 )
 		{
-			const auto iBytesRead = FS_Read( chunk, min( ARRAYSIZE( chunk ), uiSize ), 1, hFile );
+			const auto iBytesRead = FS_Read( chunk, ( int )min( ( size_t )uiSize, ARRAYSIZE( chunk ) ), 1, hFile );
 
 			if( iBytesRead > 0 )
 			{

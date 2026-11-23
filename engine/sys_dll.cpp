@@ -22,6 +22,7 @@
 #include "modinfo.h"
 #include "sys_getmodes.h"
 #include "mathlib.h"
+#include "../common/android_support.h"
 
 #ifdef WIN32
 #include "winheaders.h"
@@ -138,7 +139,8 @@ static enginefuncs_t g_engfuncsExportedToDlls =
 	ConstructTutorMessageDecayBuffer,
 	ResetTutorMessageDecayData,
 	QueryClientCvarValue, QueryClientCvarValue2,
-	EngCheckParm
+	EngCheckParm,
+	(decltype(enginefuncs_t::pfnPEntityOfEntIndexAllEntities))PEntityOfEntIndex
 };
 
 PrintfFunc Launcher_ConsolePrintf = nullptr;
@@ -330,6 +332,10 @@ void Sys_Error(const char* error, ...)
 		}
 
 		Log_Printf("FATAL ERROR (shutting down): %s\n", text);
+		Android_Log(6, "FATAL ERROR (shutting down): %s", text);
+		Android_Log(6, "----- FATAL ERROR BACKTRACE -----");
+		Android_LogCurrentBacktrace();
+		Android_Log(6, "----- END FATAL ERROR BACKTRACE -----");
 
 		if (g_bIsDedicatedServer)
 		{
@@ -688,6 +694,39 @@ void Sys_SetRegKeyValue(const char* pszSubKey, const char* pszElement, const cha
 	// Always close this key before exiting.
 	RegCloseKey(hKey);
 }
+#else
+// Android has no registry. Return the supplied defaults so the engine's
+// optional Steam/licence checks degrade gracefully.
+void Sys_SetRegKeyValue(const char* pszSubKey, const char* pszElement, const char* pszDefaultValue)
+{
+	(void)pszSubKey;
+	(void)pszElement;
+	(void)pszDefaultValue;
+}
+
+void Sys_GetRegKeyValue(const char* pszKey, const char* pszElement, char* pszReturnString, int nReturnLength, const char* pszDefaultValue)
+{
+	(void)pszKey;
+	(void)pszElement;
+
+	if( pszReturnString && nReturnLength > 0 )
+	{
+		Q_strncpy( pszReturnString, pszDefaultValue ? pszDefaultValue : "", nReturnLength );
+	}
+}
+
+// Export parsing is a Win32 PE feature. Android loads client modules through
+// dlopen and resolves their interface through the engine factory instead.
+void LoadDllExports(extensiondll_t* extdll, char* pszFileName)
+{
+	(void)pszFileName;
+
+	if( extdll )
+	{
+		extdll->functionTable = NULL;
+		extdll->functionCount = 0;
+	}
+}
 #endif
 
 qboolean Voice_GetClientListening(int iReceiver, int iSender)
@@ -737,7 +776,7 @@ DISPATCHFUNCTION GetDispatch(char* pname)
 	return NULL;
 }
 
-char* FindAddressInTable(extensiondll_t* pDll, uint32 function)
+char* FindAddressInTable(extensiondll_t* pDll, uintptr_t function)
 {
 #ifdef WIN32
 	for (int i = 0; i < pDll->functionCount; ++i)
@@ -755,18 +794,18 @@ char* FindAddressInTable(extensiondll_t* pDll, uint32 function)
 	return NULL;
 }
 
-uint32 FindNameInTable(extensiondll_t* pDll, const char* pName)
+void* FindNameInTable(extensiondll_t* pDll, const char* pName)
 {
 #ifdef WIN32
 	for (int i = 0; i < pDll->functionCount; ++i)
 	{
 		if (!Q_strcmp((char*)pName, pDll->functionTable[i].pFunctionName))
-			return pDll->functionTable[i].pFunction;
+			return reinterpret_cast<void*>( pDll->functionTable[i].pFunction );
 	}
 
-	return 0;
+	return NULL;
 #else
-	return (uint32)(dlsym(pDll->pDLLHandle, pName));
+	return dlsym(pDll->pDLLHandle, pName);
 #endif
 }
 
@@ -857,11 +896,11 @@ qboolean _isdigit(char ch)
 }
 #endif
 
-uint32 FunctionFromName(const char* pName)
+void* FunctionFromName(const char* pName)
 {
 	const char* pszName = ConvertNameToLocalPlatform(pName);
 
-	uint32 function = 0;
+	void* function = NULL;
 
 	for (int i = 0; i < g_iextdllMac; ++i)
 	{
@@ -876,19 +915,19 @@ uint32 FunctionFromName(const char* pName)
 	return 0;
 }
 
-const char* NameForFunction(uint32 function)
+const char* NameForFunction(void* function)
 {
 	const char* pszName = NULL;
 
 	for (int i = 0; i < g_iextdllMac; ++i)
 	{
-		pszName = FindAddressInTable(&g_rgextdll[i], function);
+		pszName = FindAddressInTable(&g_rgextdll[i], reinterpret_cast<uintptr_t>( function ));
 
 		if (pszName)
 			return pszName;
 	}
 
-	Con_Printf(const_cast<char*>("Can't find address: %08lx\n"), function);
+	Con_Printf(const_cast<char*>("Can't find address: %p\n"), function);
 
 	return NULL;
 }
@@ -1196,7 +1235,13 @@ void LoadEntityDLLs(char* szBaseDir)
 */
 static void LoadThisDll( char* szDllFilename )
 {
+#ifdef __ANDROID__
+	// The HL game DLL is bundled as libhl.so in the APK. Keep szDllFilename
+	// unchanged for diagnostics and use only the resolved path for dlopen.
+	CSysModule* pModule = FS_LoadLibrary( Android_ResolveModulePath( szDllFilename ) );
+#else
 	CSysModule* pModule = FS_LoadLibrary( szDllFilename );
+#endif
 
 	if( pModule )
 	{

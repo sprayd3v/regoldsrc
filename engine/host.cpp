@@ -65,7 +65,7 @@ quakeparms_t host_parms = {};
 jmp_buf host_abortserver;
 jmp_buf host_enddemo;
 
-// смерть тебе хуйло которое рекламу в картах придумало
+// пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 qboolean g_bUsingInGameAdvertisements;
 
 qboolean host_initialized = false;
@@ -308,7 +308,7 @@ void Host_WriteConfiguration(void)
 	if (cl_name.string && Q_strcasecmp(cl_name.string, "unnamed") && Q_strcasecmp(cl_name.string, "player") && Q_strlen(cl_name.string))
 		Sys_SetRegKeyValue("Software\\Valve\\Steam", "LastGameNameUsed", cl_name.string);
 #else
-	SetRateRegistrySetting(rate_.string);
+	SetRateRegistrySetting(rate.string);
 #endif
 	if (Key_CountBindings() <= 1)
 	{

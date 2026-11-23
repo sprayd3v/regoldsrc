@@ -139,10 +139,13 @@ void CModInfo::LoadGameInfoFromBuffer( const char* buffer )
 		if( !token[ 0 ] )
 			break;
 
-		strcpy( key, token );
+		Q_strncpy( key, token, sizeof( key ) );
 
 		pszData = engine->COM_ParseFile( pszData, token );
-		strcpy( value, token );
+		if( !pszData )
+			break;
+
+		Q_strncpy( value, token, sizeof( value ) );
 
 		m_pModData->SetString( key, value );
 	}

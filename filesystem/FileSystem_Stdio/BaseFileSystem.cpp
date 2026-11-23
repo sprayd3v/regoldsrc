@@ -28,6 +28,9 @@
 
 #include "precompiled.h"
 
+#include <algorithm>
+#include <unistd.h>
+
 float g_flDummyFloat = 1.0f;
 CBaseFileSystem *CBaseFileSystem::s_pFileSystem;
 
@@ -350,7 +353,7 @@ FileHandle_t CBaseFileSystem::FindFile(CSearchPath *path, const char *pFileName,
 		fh->m_pFile         = fp;
 		fh->m_nStartOffset  = 0;
 		fh->m_nLength       = buf.st_size;
-		fh->m_nFileTime     = max(buf.st_ctime, buf.st_mtime);
+		fh->m_nFileTime     = std::max( buf.st_ctime, buf.st_mtime );
 		fh->m_bPack         = false;
 		fh->m_bErrorFlagged = false;
 	}
@@ -506,7 +509,7 @@ void CBaseFileSystem::Seek(FileHandle_t file, int pos, FileSystemSeek_t whence)
 	FS_fseek(fh->m_pFile, pos + fh->m_nStartOffset + fh->m_nLength, seekType);
 }
 
-size_t CBaseFileSystem::Tell(FileHandle_t file)
+unsigned int CBaseFileSystem::Tell(FileHandle_t file)
 {
 	CFileHandle *fh = reinterpret_cast<CFileHandle *>(file);
 	if (!fh) {
@@ -523,7 +526,7 @@ size_t CBaseFileSystem::Tell(FileHandle_t file)
 	return FS_ftell(fh->m_pFile) - (size_t)fh->m_nStartOffset;
 }
 
-size_t CBaseFileSystem::Size(FileHandle_t file)
+unsigned int CBaseFileSystem::Size(FileHandle_t file)
 {
 	CFileHandle *fh = reinterpret_cast<CFileHandle *>(file);
 	if (!fh) {
@@ -539,7 +542,7 @@ size_t CBaseFileSystem::Size(FileHandle_t file)
 	return fh->m_nLength;
 }
 
-size_t CBaseFileSystem::Size(const char *pFileName)
+unsigned int CBaseFileSystem::Size(const char *pFileName)
 {
 	int i = 0;
 	while (i < m_SearchPaths.Count())
@@ -753,7 +756,7 @@ void CBaseFileSystem::RemoveFile(const char *pRelativePath, const char *pathID)
 	strcat(pTmpFileName, pRelativePath);
 
 	FixSlashes(pTmpFileName);
-	_unlink(pTmpFileName);
+	unlink(pTmpFileName);
 }
 
 // Converts a partial path into a full path
@@ -1417,13 +1420,16 @@ const char *CBaseFileSystem::FindNext(FileFindHandle_t handle)
 
 bool CBaseFileSystem::FindIsDirectory(FileFindHandle_t handle)
 {
+	if (handle < 0 || handle >= m_FindData.Count())
+		return false;
+
 	FindData_t *pFindData = &m_FindData[handle];
 	return (pFindData->m_FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY;
 }
 
 void CBaseFileSystem::FindClose(FileFindHandle_t handle)
 {
-	if (!m_FindData.Count() || handle >= m_FindData.Count())
+	if (handle < 0 || !m_FindData.Count() || handle >= m_FindData.Count())
 		return;
 
 	FindData_t *pFindData = &m_FindData[handle];

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -34,6 +34,13 @@ void CLabeledCommandComboBox::DeleteAllItems()
 
 void CLabeledCommandComboBox::AddItem( char const *text, char const *engineCommand )
 {
+	// GameUI passes cvar values and localized names here; either can be null
+	// when Android game data or the HLSDK client does not define them.
+	if( !text )
+		text = "";
+	if( !engineCommand )
+		engineCommand = "";
+
 	int idx = m_Items.AddToTail();
 	COMMANDITEM *item = &m_Items[ idx ];
 

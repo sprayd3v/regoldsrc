@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -221,8 +221,9 @@ void MenuItem::OnCursorEntered()
 	// post a message to the parent menu.
 	// forward the message on to the parent of this menu.
 	KeyValues *msg = new KeyValues ("CursorEnteredMenuItem");
-	// tell the parent this menuitem is the one that was entered so it can highlight it
-	msg->SetInt("VPanel", GetVPanel());
+	// VPANEL is a 64-bit pointer on Android arm64. SetInt truncates it and the
+	// receiver dereferences an invalid panel handle, so carry it as uint64.
+	msg->SetUint64("VPanel", static_cast<uint64>( GetVPanel() ));
 
 	ivgui()->PostMessage(GetVParent(), msg, NULL_HANDLE);
 }
@@ -235,8 +236,8 @@ void MenuItem::OnCursorExited()
 	// post a message to the parent menu.
 	// forward the message on to the parent of this menu.
 	KeyValues *msg = new KeyValues ("CursorExitedMenuItem");
-	// tell the parent this menuitem is the one that was entered so it can unhighlight it
-	msg->SetInt("VPanel", GetVPanel());
+	// See CursorEnteredMenuItem: VPANEL must not travel through SetInt.
+	msg->SetUint64("VPanel", static_cast<uint64>( GetVPanel() ));
 
 	ivgui()->PostMessage(GetVParent(), msg, NULL_HANDLE);
 }

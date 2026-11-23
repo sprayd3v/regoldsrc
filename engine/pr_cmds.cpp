@@ -21,6 +21,7 @@
 #include "pmove.h"
 #include "server.h"
 #include "protocol.h"
+#include "../common/android_support.h"
 
 vec_t gHullMins[4][3] = {
 	{ 0.0f, 0.0f, 0.0f },
@@ -885,13 +886,22 @@ edict_t* PF_Spawn_I(void)
 	return ED_Alloc();
 }
 
-edict_t* CreateNamedEntity(int className)
+edict_t* CreateNamedEntity(string_t className)
 {
 	edict_t* pedict;
 	ENTITYINIT pEntityInit;
 
 	if (!className)
 		Sys_Error("Spawned a NULL entity!");
+
+#ifdef __ANDROID__
+	// GetEntityInit -> Sys_GetProcAddress faults while validating this symbol.
+	// Log the raw offset and the computed address before the dereference.
+	Android_Log(4, "CREATE_NAMED className=0x%llx ptr=%p base=%p",
+		static_cast<unsigned long long>(className),
+		static_cast<void*>(const_cast<char*>(&pr_strings[className])),
+		static_cast<void*>(pr_strings));
+#endif
 
 	pedict = ED_Alloc();
 	pedict->v.classname = className;
@@ -1334,6 +1344,13 @@ void EV_SV_Playback(int flags, int clientindex, unsigned short eventindex, float
 int PF_precache_model_I(char* s)
 {
 	int iOptional = 0;
+#ifdef __ANDROID__
+	// The observed SIGSEGV happens on the first byte dereference of s. Log the
+	// raw pointer before any read so a bogus string_t/STRING() conversion can
+	// be identified without a debugger.
+	Android_Log(4, "PRECACHE_MODEL ptr=%p pStringBase=%p",
+		static_cast<void*>(s), static_cast<void*>(const_cast<char*>(gGlobalVariables.pStringBase)));
+#endif
 	if (!s)
 		Host_Error(__FUNCTION__ ": NULL pointer");
 
@@ -2088,7 +2105,7 @@ void PF_WriteCoord_I(float flValue)
 {
 	if (!gMsgStarted)
 		Sys_Error(__FUNCTION__ " called with no active message\n");
-	// с коэффициентом 8 достигается точность в 0.125 юнита, при передаче параметра двумя байтами устанавливается сетевое ограничение в 8192 юнита
+	// пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ 8 пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ 0.125 пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ 8192 пїЅпїЅпїЅпїЅпїЅ
 	MSG_WriteShort(&gMsgBuffer, (int)(flValue * 8.0));
 }
 

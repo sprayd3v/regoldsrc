@@ -1,9 +1,9 @@
 #include "BaseUISurface_Font.h"
 #include <stdio.h>
-#include <public\vgui\Dar.h>
-#include <public\vgui_controls\Panel.h>
-#include <vgui\ILocalize.h>
-#include <vgui2\vgui_surfacelib\FontManager.h>
+#include <public/vgui/Dar.h>
+#include <public/vgui_controls/Panel.h>
+#include <vgui/ILocalize.h>
+#include <vgui2/vgui_surfacelib/FontManager.h>
 
 
 // Use to read out of a memory rgba..

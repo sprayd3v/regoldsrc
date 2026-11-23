@@ -26,7 +26,7 @@ CRefreshSteamLogin::CRefreshSteamLogin( vgui2::Panel* parent, const char* userna
 
 	m_pLoginButton = new vgui2::Button( this, "OKButton", "" );
 
-	LoadControlSettings( "Resource/RefreshLogin.res" );
+	LoadControlSettings( "resource/RefreshLogin.res" );
 
 	SetMinimizeButtonVisible( false );
 	SetMaximizeButtonVisible( false );

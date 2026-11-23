@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -2757,7 +2757,7 @@ void TextEntry::InsertChar(wchar_t ch)
 	{
 		if (!iswdigit(ch) && ((char)ch != '.'))
 		{
-			surface()->PlaySound("Resource\\warning.wav");
+			surface()->PlaySound("resource/warning.wav");
 			return;
 		}
 	}
@@ -2845,7 +2845,7 @@ void TextEntry::InsertChar(wchar_t ch)
 		{
 			// make a sound
 			// we've hit the max character limit
-			surface()->PlaySound("Resource\\warning.wav");
+			surface()->PlaySound("resource/warning.wav");
 			return;
 		}
 	}

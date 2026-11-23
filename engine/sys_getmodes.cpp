@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2001, Valve LLC, All rights reserved. ============
+//========= Copyright ï¿½ 1996-2001, Valve LLC, All rights reserved. ============
 //
 // Purpose: 
 //
@@ -10,7 +10,12 @@
 #define CINTERFACE
 
 #if defined ( GLQUAKE )
+#if defined( __ANDROID__ )
+#include <GLES/gl.h>
+#include <GLES/glext.h>
+#else
 #include <GL/glew.h>
+#endif
 #endif
 
 #include <tier1/UtlVector.h>
@@ -595,9 +600,20 @@ void CVideoMode_Common::LoadStartupGraphic( void )
 		return;
 
 	fileSize = FS_Size(file);
-	char* buffer = (char*)(alloca(fileSize + 16));
+	if (fileSize <= 0 || fileSize > (1 << 20))
+	{
+		FS_Close(file);
+		return;
+	}
 
-	memset(buffer, 0, fileSize);
+	char* data = (char*)calloc((size_t)fileSize + 1, 1);
+	if (!data)
+	{
+		FS_Close(file);
+		return;
+	}
+
+	char* buffer = data;
 
 	FS_Read(buffer, fileSize, 1, file);
 	FS_Close(file);
@@ -624,6 +640,7 @@ void CVideoMode_Common::LoadStartupGraphic( void )
 			if (!LoadTGA(token, image.buffer, 512 * 512, &image.width, &image.height))
 			{
 				m_ImageID.Remove(m_ImageID.Size() - 1);
+				free(data);
 				return;
 			}
 
@@ -637,6 +654,8 @@ void CVideoMode_Common::LoadStartupGraphic( void )
 			image.y = atoi(token);
 		}
 	}
+
+	free(data);
 }
 
 //-----------------------------------------------------------------------------
@@ -654,12 +673,39 @@ void CVideoMode_Common::DrawStartupGraphic( HWND window )
 
 	SDL_GetWindowSize((SDL_Window*)window, &width, &height);
 
+#ifdef __ANDROID__
+	if (m_ImageID.Size() == 0)
+	{
+		// The Android asset set has no BackgroundLoadingLayout/TGA files. A
+		// transparent clear would make the compositor show a pitch-black
+		// surface, so paint a visible gradient fallback with scissored clears.
+		glViewport(0, 0, width, height);
+		glEnable(GL_SCISSOR_TEST);
+		for (i = 0; i < 16; ++i)
+		{
+			const int y0 = i * height / 16;
+			const int y1 = (i + 1) * height / 16;
+			const float t = static_cast<float>( i ) / 15.0f;
+			glScissor(0, y0, width, y1 - y0);
+			glClearColor(0.07f + 0.10f * t, 0.13f + 0.17f * t, 0.23f + 0.27f * t, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT);
+		}
+		glDisable(GL_SCISSOR_TEST);
+		return;
+	}
+#endif
+
 	glViewport(0, 0, width, height);
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_TEXTURE_2D);
 	glMatrixMode(GL_PROJECTION);
 	glOrtho(0.0f, width, height, 0.0f, -1.0f, 1.0f);
+#ifdef __ANDROID__
+	// Alpha 0 makes the surface transparent; Android then composites black.
+	glClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 	glClear(GL_COLOR_BUFFER_BIT);
 
 	int srcWide, srcTall;

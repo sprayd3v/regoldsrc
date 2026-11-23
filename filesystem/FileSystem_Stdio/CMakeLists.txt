@@ -11,11 +11,11 @@ BEGIN_SRC( FILESYSTEM_STDIO_SOURCE_FILES "Source Files" )
 	SRC_GRP(
 		SOURCES
 		"${SRCDIR}/common/StringUtils.cpp"
-		"${SRCDIR}/public/characterset.cpp"
-		"${SRCDIR}/public/interface.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/characterset.cpp>"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/interface.cpp>"
 
 		"BaseFileSystem.cpp"
-		"filesystem_helpers.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:filesystem_helpers.cpp>"
 		"FileSystem_Stdio.cpp"
 		"$<${IS_POSIX}:linux_support.cpp>"
 		#"pathmatch.cpp"
@@ -40,7 +40,7 @@ BEGIN_SRC( FILESYSTEM_STDIO_HEADER_FILES "Header Files" )
 END_SRC( FILESYSTEM_STDIO_HEADER_FILES "Header Files" )
 
 add_library(
-	filesystem_stdio SHARED
+	filesystem_stdio ${REGOLDSRC_LIB_TYPE}
 	${FILESYSTEM_STDIO_SOURCE_FILES} ${FILESYSTEM_STDIO_HEADER_FILES}
 )
 install_library(

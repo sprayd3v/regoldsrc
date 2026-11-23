@@ -152,7 +152,17 @@ GLenum oldtarget = TEXTURE0_SGIS;
 
 void GL_SelectTexture( GLenum target )
 {
-	if (!gl_mtexable)
+	if (!gl_mtexable || !qglSelectTextureSGIS)
+		return;
+
+	const int newUnit = static_cast<int>( target ) - static_cast<int>( TEXTURE0_SGIS );
+	const int oldUnit = static_cast<int>( oldtarget ) - static_cast<int>( TEXTURE0_SGIS );
+
+	// cnttextures only tracks two units. GLES1 devices report up to 8, and
+	// selecting TEXTURE2 used to write past the array and corrupt adjacent
+	// globals during world rendering.
+	if( newUnit < 0 || newUnit >= static_cast<int>( ARRAYSIZE( cnttextures ) ) ||
+		oldUnit < 0 || oldUnit >= static_cast<int>( ARRAYSIZE( cnttextures ) ) )
 		return;
 
 	qglSelectTextureSGIS(target);
@@ -160,8 +170,8 @@ void GL_SelectTexture( GLenum target )
 	if (target == oldtarget)
 		return;
 
-	cnttextures[oldtarget - TEXTURE0_SGIS] = currenttexture;
-	currenttexture = cnttextures[target - TEXTURE0_SGIS];
+	cnttextures[oldUnit] = currenttexture;
+	currenttexture = cnttextures[newUnit];
 	oldtarget = target;
 }
 

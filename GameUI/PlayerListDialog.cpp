@@ -40,7 +40,7 @@ CPlayerListDialog::CPlayerListDialog( vgui2::Panel* parent )
 	m_pPlayerList->AddColumnHeader( 1, "Properties", "#GameUI_Properties", 80 );
 	m_pPlayerList->SetEmptyListText( "#GameUI_NoOtherPlayersInGame" );
 
-	LoadControlSettings( "Resource/PlayerListDialog.res" );
+	LoadControlSettings( "resource/PlayerListDialog.res" );
 }
 
 void CPlayerListDialog::RefreshPlayerProperties()

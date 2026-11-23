@@ -1,14 +1,15 @@
 # regoldsrc
 
-a goldsrc-compatible engine with a bunch of fixes and perf work on top.
+A GoldSrc-compatible engine with a bunch of fixes and performance work on top,
+plus an in-progress Android arm64 port that builds a signed, zipaligned APK.
 
-## build
+## Build (Windows / MSVC)
 
-you need:
+You need:
 
-- visual studio (msvc, x86 / win32)
-- cmake
-- vsyasm (drop yasm.exe next to the msvc toolchain)
+- Visual Studio (MSVC, x86 / Win32)
+- CMake
+- vsyasm (drop `yasm.exe` next to the MSVC toolchain)
 
 ```
 cmake -S . -B build -A Win32
@@ -16,65 +17,112 @@ cmake --build build --config Release
 cmake --install build --config Release
 ```
 
-install drops the binaries (hw.dll, sw.dll, GameUI.dll, ...) into game/.
-game/ and build/ are not tracked here.
+Install drops the binaries (`hw.dll`, `sw.dll`, `GameUI.dll`, ...) into `game/`.
+`game/` and build directories are not tracked.
 
-## whats in here
+## What's in here
 
-fixes:
+Fixes:
 
-- options menu / vgui crash
-- save/load crash (also the sp death -> respawn reload crash)
-- mp accessory (cape/hat) flicker
-- fullscreen zoom/crop + menu click offset at 125% windows scaling
-- dpi awareness + real gl drawable size handling
-- bounds / overflow hardening on a few server-input paths
-- bundled sdl2 bumped 2.0.0 -> 2.32.10
+- options menu / VGUI crash
+- save/load crash (also the single-player death -> respawn reload crash)
+- MP accessory (cape/hat) flicker
+- fullscreen zoom/crop + menu click offset at 125% Windows scaling
+- DPI awareness and real GL drawable size handling
+- bounds / overflow hardening on several server-input paths
+- bundled SDL2 bumped 2.0.0 -> 2.32.10
+- 64-bit `string_t`, pointer-sized engine function tables and 64-bit-safe
+  sprite/model allocation for arm64
 
-perf:
+Performance:
 
-- mdl (studio) model renderer rewritten to vbo batching (one gldrawelements per pose, cvar gl_mdl_vbo)
-- attached / follow models (hats, capes, weapons) no longer re-evaluate the player skeleton for every sibling
-- r_studiomergebones uses a hash pre-filter instead of o(bones^2) strcasecmp
+- studio model renderer rewritten to VBO batching (one `glDrawElements` per pose,
+  cvar `gl_mdl_vbo`)
+- attached / follow models (hats, capes, weapons) no longer re-evaluate the
+  player skeleton for every sibling
+- `r_studiomergebones` uses a hash pre-filter instead of O(bones^2) `strcasecmp`
 
-## android port [w.i.p]
+## Android port (arm64-v8a)
 
-work in progress port of regoldsrc to android (arm64). not done yet - the engine
-still needs a bunch of platform work before it builds and runs end to end.
+The Android port now builds end to end and packages a signed APK. It is still
+being debugged at runtime: startup, GameUI, model precache and map loading are
+reached, but map spawn can still fail with `NUM_FOR_EDICT: bad pointer` or a
+`CreateNamedEntity` / `Sys_GetProcAddress` fault (see **Known issues**).
 
-done so far:
+### What works / is implemented
 
-- cross-compiled sdl2 2.28.5 for android arm64
-- custom cmake toolchain for an alpine/musl aarch64 host: system clang + ndk
-  sysroot + ld.lld (the official ndk clang is x86_64 and won't run on the phone)
-- compat/windows.h: a win32 compatibility layer that maps the used win32 surface
-  onto sdl/posix (threads, events, timing, dlopen, registry stubs, sockets, gdi
-  font stubs, msvc runtime helpers, ...)
-- engine compiles pretty far: fixed platform.h detection, fasttimer for arm64
-  (cntvct_el0), memalloc pointer casts, utl containers for c++17 (std::swap /
-  max), pragma pack headers, case sensitive includes, __function__ string
-  concat (-fms-extensions), disabled the software renderer so only hw/gl builds,
-  wrote a clinuxfont (the linux font files shipped empty), added an sdl_audio
-  backend for sound, and a lot of smaller platform fixes
-- regs: a small plain-java (no gradle) android app with a material-you style ui.
-  it lets the user pick the valve folder via saf, converts it to a real path,
-  asks for all-files access, and loads a native jni bridge that will host the
-  engine
+- One `libregoldsrc.so` containing the engine, VGUI, GameUI and SDL glue.
+  `libclient.so` and `libhl.so` (FWGS HLSDK) are built from bundled sources and
+  shipped inside the APK, because external storage is mounted `noexec`.
+- SDL2 2.28.5, FreeType and DejaVu fonts are vendored and cross-compiled for
+  arm64. SDL2 Java support classes are vendored under `android/app/src/main/java`.
+- GLES1 fixed-function renderer (no GLES2 context, FBOs disabled on Android).
+- SDL audio backend and native touch input: left half = move, right half = look,
+  menu touches are translated to synthetic SDL mouse events. There is
+  deliberately **no** on-screen button overlay.
+- Launcher (`RegsActivity`) is separate from the SDL/native host
+  (`EngineActivity`). It has SAF folder picking, all-files access, and a
+  **STARTUP COMMANDS** card (one command per line, saved across launches;
+  default is `map crossfire`).
+- Console is open directly at startup; the old five-tap gesture is gone.
+- Native crash handler plus launcher log viewer/export. Native logs go to the
+  app-internal `files/regoldsrc.log` and are exported to
+  `Downloads/regoldsrc_crash.log`, so no adb connection is required.
+- Steam is fully stubbed out on Android (`SteamGameServer()` returns `nullptr`,
+  all call sites are null-guarded, local connections bypass certificate checks).
 
-still missing:
+### Build
 
-- link the full engine .so into the app
-- finish the platform layer: net_ws sockets/errno, filesystem, host_cmd, dinput,
-  download, pe loader, steam stubs
-- real ui text via freetype/sdl_ttf (the linux font backend in the repo was
-  empty, clinuxfont is just a placeholder for now)
-- real touch input mapping
+Prerequisites:
 
-layout:
+- Android SDK build-tools 34.0.0 and platform android-34
+- JDK 17+ (`javac`, `keytool`, `jar`)
+- CMake + Ninja, NDK 27.2.12479018
+- PowerShell
 
-- sdl2 source is cross-compiled from ../sdl2-src
-- the android app lives in ../regs (plain java, aapt2 + d8, no gradle)
-- build the engine with:
-  cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE=../android-toolchain.cmake
+From the repository root:
 
-everything here is experimental and wip. expect breakage.
+```powershell
+.\android\build_engine.ps1
+.\android\build_apk.ps1
+```
+
+`build_engine.ps1` builds HLSDK modules, configures `build-android`, links
+`libregoldsrc.so` and stages all `.so` files into
+`android/app/libs/arm64-v8a`. `build_apk.ps1` compiles resources, Java and
+DEX, zipaligns and signs the APK. Output: `android\regoldsrc.apk`
+(currently v40 / 6.7).
+
+Install with `adb install -r android\regoldsrc.apk`, or copy the APK to the
+device. Select `/storage/emulated/0/Half-Life` (the folder that contains
+`valve/liblist.gam`), **not** `valve/` itself.
+
+### Layout
+
+```
+android/
+  build_engine.ps1 / build_hlsdk.ps1 / build_apk.ps1
+  CMakeLists.txt, jni_bridge.cpp, steam_stubs.cpp, vgui1_stubs.cpp
+  app/src/main/...              # launcher, SDL Java classes, manifest, resources
+  app/libs/arm64-v8a/           # staged .so files (generated)
+external/sdl2-src/              # vendored SDL2 source
+external/hlsdk-portable/        # vendored client.dll / hl.dll sources
+external/freetype-src/          # vendored FreeType
+external/fonts/                 # DejaVu fonts
+common/android_support.*        # JNI globals, log file, crash handler
+```
+
+See `android/README.md` for launcher/JNI details and tool path overrides.
+
+### Known issues
+
+- Some maps still crash during/after spawn. Current backtraces point at
+  `Sys_GetProcAddress` <- `GetEntityInit` <- `CreateNamedEntity`, i.e. a bad
+  `string_t` offset handed to entity creation, and at
+  `NUM_FOR_EDICT: bad pointer` on the first frames after a large map loads.
+- Runtime verification of GameUI background, audio and touch is still pending.
+- `Sys_LoadModule: dlopen('/voice_speex.dll') failed` is non-fatal; voice is
+  disabled with `-novoice`.
+
+Everything in the Android section is experimental. Expect breakage and please
+attach `Downloads/regoldsrc_crash.log` when reporting a failure.

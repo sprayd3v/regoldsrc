@@ -1737,10 +1737,18 @@ int COM_FileSize( char* filename )
 
 bool COM_ExpandFilename( char* filename )
 {
-	char netpath[ MAX_PATH ];
+	char netpath[ MAX_PATH ] = {};
 
-	FS_GetLocalPath( filename, netpath, ARRAYSIZE( netpath ) );
-	strcpy( filename, netpath );
+	const char* resolved = FS_GetLocalPath( filename, netpath, ARRAYSIZE( netpath ) );
+
+	// FS_GetLocalPath returns null when the file is not in a search path
+	// (bundled Android modules live in nativeLibraryDir instead). Never copy
+	// uninitialised stack data over the caller's buffer in that case.
+	if( !resolved )
+		return false;
+
+	strncpy( filename, resolved, ARRAYSIZE( netpath ) - 1 );
+	filename[ ARRAYSIZE( netpath ) - 1 ] = '\0';
 
 	return *filename != '\0';
 }

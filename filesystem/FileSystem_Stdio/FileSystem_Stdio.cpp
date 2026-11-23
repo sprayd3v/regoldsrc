@@ -57,7 +57,7 @@ FILE *CFileSystem_Stdio::FS_fopen(const char *filename, const char *options, boo
 	FILE *tst = fopen(filename, options);
 
 #ifndef _WIN32
-	if (!tst && !Q_strchr(options, 'w') && !Q_strchr(options, '+')) {
+	if (!tst && !strchr(options, 'w') && !strchr(options, '+')) {
 		const char *file = findFileInDirCaseInsensitive(filename);
 		tst = fopen(file, options);
 	}

@@ -36,7 +36,13 @@ void* NLoadBlobFile( const char* pstFileName, BlobFootprint_t* pblobfootprint, v
 	{
 		strcpy( rgchNew, pstFileName );
 
-		g_pFileSystem->GetLocalPath( rgchNew, rgchLocalPath, ARRAYSIZE( rgchLocalPath ) );
+		rgchLocalPath[ 0 ] = '\0';
+		const char* localPath = g_pFileSystem->GetLocalPath( rgchNew, rgchLocalPath, ARRAYSIZE( rgchLocalPath ) );
+
+		// The secure-client blob path does not exist in the Android APK.
+		// GetLocalPath returns null in that case; never dlopen uninitialised data.
+		if( !localPath || !*localPath )
+			return nullptr;
 		
 		pFile = FS_LoadLibrary( rgchLocalPath );
 		pblobfootprint->m_hDll = reinterpret_cast<int32>( pFile );

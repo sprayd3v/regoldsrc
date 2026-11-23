@@ -2,4 +2,15 @@
 /[Bb]uild
 /game
 /build_*
+/build-*
+/android/build/
+/android/app/libs/
+/android/regoldsrc.apk
+/android/regoldsrc.apk.idsig
+/android/debug.keystore
+/android-*.log
+/external/freetype-src/objs/
+/duplicate-symbols*.txt
+/link-line.txt
+/fontshot.png
 

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2002, Valve LLC, All rights reserved. ============
+//========= Copyright ï¿½ 1996-2002, Valve LLC, All rights reserved. ============
 //
 // Purpose: 
 //
@@ -8,6 +8,7 @@
 // gl_rsurf.cpp: surface-related refresh code
 
 #include "quakedef.h"
+#include "../common/android_support.h"
 #include "cmodel.h"
 #include "r_studio.h"
 #include "decals.h"
@@ -1849,6 +1850,8 @@ void GL_BuildLightmaps( void )
 	int		i, j;
 	model_t* m;
 
+	Android_Log( 4, "STAGE 27 GL_BuildLightmaps begin" );
+
 	Q_memset(allocated, 0, sizeof(allocated));
 
 	r_framecount = 1;		// no dlightcache
@@ -1875,6 +1878,16 @@ void GL_BuildLightmaps( void )
 			continue;
 
 		m = CL_GetModelByIndex(i);
+
+		// A precached model whose file failed to load can leave a stub with no
+		// geometry. Skip it instead of walking invalid surface pointers.
+		if( !m || !m->vertexes || !m->surfaces || m->numsurfaces <= 0 ||
+			m->numsurfaces > 1000000 )
+		{
+			Android_Log( 6, "STAGE 27 GL_BuildLightmaps: skipping incomplete model %d ('%s')",
+				i, m ? m->name : "(null)" );
+			continue;
+		}
 
 		r_pcurrentvertbase = m->vertexes;
 		currentmodel = m;
@@ -1911,6 +1924,8 @@ void GL_BuildLightmaps( void )
 
 	if (!gl_texsort)
 		GL_SelectTexture(TEXTURE0_SGIS);
+
+	Android_Log( 4, "STAGE 27 GL_BuildLightmaps end" );
 }
 
 //-----------------------------------------------------------------------------

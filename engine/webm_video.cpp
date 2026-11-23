@@ -786,7 +786,11 @@ void WebMPlayer::PlayVideo(const char* szPath, SDL_Window* pSDLWindow)
 	glPushMatrix();
 	glLoadIdentity();
 	glViewport(0, 0, nWindowW, nWindowH);
+#ifdef __ANDROID__
+	glClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 #endif
 
 	int nVideoW = demuxer.m_pVideoTrack->GetWidth();

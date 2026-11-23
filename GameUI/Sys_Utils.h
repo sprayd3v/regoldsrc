@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -32,9 +32,11 @@ extern const unsigned int SYS_WAIT_ABANDONED;
 unsigned int Sys_WaitForSingleObject(WHANDLE mutexHandle, int milliseconds);
 
 // window handling
+typedef int ( *SysEnumWindowsCallback_t )( WHANDLE wnd, int lparam );
+
 unsigned int Sys_RegisterWindowMessage(const char *msgName);
 WHANDLE Sys_FindWindow(const char *className, const char *windowName);
-void Sys_EnumWindows(void *callbackFunction, int lparam);
+void Sys_EnumWindows( SysEnumWindowsCallback_t callbackFunction, int lparam );
 void Sys_GetWindowText(WHANDLE wnd, char *buffer, int bufferSize);
 void Sys_PostMessage(WHANDLE wnd, unsigned int msg, unsigned int wParam, unsigned int lParam);
 WHANDLE Sys_CreateWindowEx(const char *windowName);
