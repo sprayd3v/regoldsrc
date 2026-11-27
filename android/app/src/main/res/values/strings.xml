@@ -21,4 +21,5 @@
     <string name="status_missing">not granted</string>
     <string name="all_files_not_needed">Not needed on this Android version.</string>
     <string name="all_files_unavailable">No all-files settings activity found.</string>
+    <string name="warning_missing_gfx">WARNING: gfx.wad is missing at %1$s. The engine will fail at startup until it is present.</string>
 </resources>

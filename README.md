@@ -91,7 +91,7 @@ From the repository root:
 `libregoldsrc.so` and stages all `.so` files into
 `android/app/libs/arm64-v8a`. `build_apk.ps1` compiles resources, Java and
 DEX, zipaligns and signs the APK. Output: `android\regoldsrc.apk`
-(currently v40 / 6.7).
+(currently v41 / 6.8).
 
 Install with `adb install -r android\regoldsrc.apk`, or copy the APK to the
 device. Select `/storage/emulated/0/Half-Life` (the folder that contains

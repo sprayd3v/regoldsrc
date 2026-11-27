@@ -334,6 +334,8 @@ public class RegsActivity extends Activity {
             return;
         }
 
+        warnIfGfxMissing(path);
+
         saveSelection(path, treeUri);
         Intent intent = new Intent(this, EngineActivity.class);
         intent.putExtra(EXTRA_GAME_PATH, path);
@@ -370,6 +372,39 @@ public class RegsActivity extends Activity {
             return null;
         }
         return "Choose the parent folder that contains valve/ (for example .../GoldSource), not valve/ itself. client and game modules are bundled in the APK.";
+    }
+
+    private String gameAssetsWarning(String basePath) {
+        File root = new File(basePath);
+        if (!root.isDirectory()) {
+            return null;
+        }
+
+        String gameDir = null;
+        if (new File(root, "valve/liblist.gam").isFile()) {
+            gameDir = "valve";
+        } else if (new File(root, "cstrike/liblist.gam").isFile()) {
+            gameDir = "cstrike";
+        }
+        if (gameDir == null) {
+            return null;
+        }
+
+        if (new File(root, gameDir + "/gfx.wad").isFile() || new File(root, "gfx.wad").isFile()) {
+            return null;
+        }
+        return getString(R.string.warning_missing_gfx,
+                new File(root, gameDir + "/gfx.wad").getAbsolutePath());
+    }
+
+    private void warnIfGfxMissing(String basePath) {
+        String warning = gameAssetsWarning(basePath);
+        if (warning == null) {
+            return;
+        }
+        Log.w(TAG, warning);
+        statusView.setText(warning);
+        Toast.makeText(this, warning, Toast.LENGTH_LONG).show();
     }
 
     private void showDebugLog() {
@@ -732,6 +767,10 @@ public class RegsActivity extends Activity {
         b.append('\n').append(getString(R.string.status_tree)).append(' ')
                 .append(hasTreePermission() ? getString(R.string.status_granted)
                         : getString(R.string.status_none));
+        String warning = gameAssetsWarning(path);
+        if (warning != null) {
+            b.append('\n').append(warning);
+        }
         statusView.setText(b.toString());
     }
 

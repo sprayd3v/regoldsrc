@@ -8,8 +8,9 @@ build that hosts it. It produces a signed, zipaligned `arm64-v8a` APK.
 - `RegsActivity` — pure launcher (Material-You style, framework-only UI).
   Picks a Valve/Steam folder via SAF, can type a path, grants all-files access,
   and stores **STARTUP COMMANDS** (one command per line, default
-  `map crossfire`) in `SharedPreferences`. It also provides **VIEW DEBUG LOG**
-  and **EXPORT DEBUG LOG TO FILE**.
+  `map crossfire`) in `SharedPreferences`. It warns (without blocking launch)
+  when `gfx.wad` is missing from the selected game folder, and provides
+  **VIEW DEBUG LOG** and **EXPORT DEBUG LOG TO FILE**.
 - `EngineActivity` — SDL/native host. Loads `libregoldsrc.so` and calls
   `SDL_main` through the vendored SDL2 Java classes. The console is open
   directly at startup; the old five-tap gesture was removed.
@@ -76,7 +77,7 @@ generate `debug.keystore` -> `zipalign -p 4` -> `apksigner sign` ->
 `apksigner verify`. Any missing tool, SDK, JDK or `.so` aborts with a
 `BUILD FAILED:` message and exit code 1.
 
-Output: `android\regoldsrc.apk` (v40 / 6.7).
+Output: `android\regoldsrc.apk` (v41 / 6.8).
 
 ## Install / run
 
