@@ -136,8 +136,8 @@ Invoke-Tool -Executable $aapt2 -Description 'aapt2 link (generates R.java)' -Too
     '--auto-add-overlay',
     '--min-sdk-version', '24',
     '--target-sdk-version', '34',
-    '--version-code', '41',
-    '--version-name', '6.8',
+    '--version-code', '42',
+    '--version-name', '6.9',
     '-o', $unsignedApk
 )
 

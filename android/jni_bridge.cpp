@@ -10,6 +10,8 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <errno.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -237,6 +239,26 @@ int SDL_main( int argc, char* argv[] )
 	snprintf( platformProbe, sizeof( platformProbe ), "%s/platform", gamePath );
 	Android_Log( 4, "STAGE 04 base='%s' game='%s' platform_exists=%d cmdline='%s'",
 		basedir, game, access( platformProbe, F_OK ) == 0 ? 1 : 0, cmdline );
+
+	static const char* assetProbes[] = {
+		"%s/valve/liblist.gam",
+		"%s/valve/gfx.wad",
+		"%s/gfx.wad",
+		"%s/cstrike/gfx.wad",
+		"%s/valve/fonts.wad"
+	};
+	for( const char* format : assetProbes )
+	{
+		char assetPath[ 1200 ];
+		snprintf( assetPath, sizeof( assetPath ), format, gamePath );
+		struct stat st;
+		const int rc = stat( assetPath, &st );
+		Android_Log( 4, "STAGE 04 ASSET %s exists=%d size=%lld errno=%d",
+			assetPath,
+			rc == 0 && S_ISREG( st.st_mode ) ? 1 : 0,
+			rc == 0 ? static_cast<long long>( st.st_size ) : -1LL,
+			rc == 0 ? 0 : errno );
+	}
 
 	LOGI( "starting engine: basedir=%s cmdline=%s", basedir, cmdline );
 

@@ -70,6 +70,9 @@ reached, but map spawn can still fail with `NUM_FOR_EDICT: bad pointer` or a
   `Downloads/regoldsrc_crash.log`, so no adb connection is required.
 - Steam is fully stubbed out on Android (`SteamGameServer()` returns `nullptr`,
   all call sites are null-guarded, local connections bypass certificate checks).
+- `gfx.wad` / `fonts.wad` startup loading has an Android-only absolute-path
+  fallback from the configured game folder when the engine search paths miss,
+  with `WAD_DIRECT_*` / `STAGE 04 ASSET` probes in the crash log.
 
 ### Build
 
@@ -91,7 +94,7 @@ From the repository root:
 `libregoldsrc.so` and stages all `.so` files into
 `android/app/libs/arm64-v8a`. `build_apk.ps1` compiles resources, Java and
 DEX, zipaligns and signs the APK. Output: `android\regoldsrc.apk`
-(currently v41 / 6.8).
+(currently v42 / 6.9).
 
 Install with `adb install -r android\regoldsrc.apk`, or copy the APK to the
 device. Select `/storage/emulated/0/Half-Life` (the folder that contains

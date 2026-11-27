@@ -17,6 +17,9 @@ build that hosts it. It produces a signed, zipaligned `arm64-v8a` APK.
 - One engine library `libregoldsrc.so` contains the engine, VGUI, GameUI,
   crash handler and JNI bridge. `libclient.so` / `libhl.so` (FWGS HLSDK) and
   `libSDL2.so` are packaged alongside it in `lib/arm64-v8a/`.
+- Android `W_LoadWadFile()` retries `gfx.wad` / `fonts.wad` from the configured
+  game folder with absolute paths if the normal search paths miss, and logs
+  `WAD_DIRECT_*` / `STAGE 04 ASSET` diagnostics for path/case issues.
 
 No Gradle, no AndroidX, no external Java libraries. The SDL2 Java support
 classes are vendored in `app/src/main/java/org/libsdl/app`.
@@ -77,7 +80,7 @@ generate `debug.keystore` -> `zipalign -p 4` -> `apksigner sign` ->
 `apksigner verify`. Any missing tool, SDK, JDK or `.so` aborts with a
 `BUILD FAILED:` message and exit code 1.
 
-Output: `android\regoldsrc.apk` (v41 / 6.8).
+Output: `android\regoldsrc.apk` (v42 / 6.9).
 
 ## Install / run
 

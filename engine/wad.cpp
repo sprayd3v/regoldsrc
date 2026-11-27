@@ -1,6 +1,13 @@
 #include "quakedef.h"
 #include "wad.h"
 
+#ifdef __ANDROID__
+#include "android_support.h"
+#include <sys/stat.h>
+#include <errno.h>
+#include <stdio.h>
+#endif
+
 static wadlist_t wads[ 2 ];
 
 void SwapPic( qpic_t* pic );
@@ -36,6 +43,70 @@ void W_CleanupName(const char* in, char* out)
 
 
 
+#ifdef __ANDROID__
+// The normal search paths occasionally fail on scoped-storage builds even when
+// the file is visible to java.io.File. Try the known absolute locations too,
+// and log exactly what the native process can see.
+static byte* W_LoadWadFileDirect( const char* filename )
+{
+	const char* base = Android_GetGamePath();
+	if( !base || !*base )
+		return nullptr;
+
+	const char* game = com_gamedir[ 0 ] ? com_gamedir : "valve";
+
+	char formats[ 5 ][ 512 ];
+	snprintf( formats[ 0 ], sizeof( formats[ 0 ] ), "%s/%s/%s", base, game, filename );
+	snprintf( formats[ 1 ], sizeof( formats[ 1 ] ), "%s/valve/%s", base, filename );
+	snprintf( formats[ 2 ], sizeof( formats[ 2 ] ), "%s/cstrike/%s", base, filename );
+	snprintf( formats[ 3 ], sizeof( formats[ 3 ] ), "%s/%s", base, filename );
+	snprintf( formats[ 4 ], sizeof( formats[ 4 ] ), "/storage/emulated/0/Half-Life/%s/%s", game, filename );
+
+	for( const auto& fmt : formats )
+	{
+		struct stat st;
+		const int rc = stat( fmt, &st );
+		Android_Log( 4, "WAD_DIRECT_PROBE %s exists=%d size=%lld errno=%d",
+			fmt,
+			rc == 0 && S_ISREG( st.st_mode ) ? 1 : 0,
+			rc == 0 ? static_cast<long long>( st.st_size ) : -1LL,
+			rc == 0 ? 0 : errno );
+
+		if( rc != 0 || !S_ISREG( st.st_mode ) || st.st_size <= 0 )
+			continue;
+
+		FILE* f = fopen( fmt, "rb" );
+		if( !f )
+		{
+			Android_Log( 4, "WAD_DIRECT_OPEN_FAIL %s errno=%d", fmt, errno );
+			continue;
+		}
+
+		byte* buffer = reinterpret_cast<byte*>( Hunk_AllocName( static_cast<int>( st.st_size ) + 1, const_cast<char*>( filename ) ) );
+		if( !buffer )
+		{
+			fclose( f );
+			return nullptr;
+		}
+
+		const size_t got = fread( buffer, 1, static_cast<size_t>( st.st_size ), f );
+		fclose( f );
+		if( got != static_cast<size_t>( st.st_size ) )
+		{
+			Android_Log( 4, "WAD_DIRECT_SHORT_READ %s got=%zu want=%lld",
+				fmt, got, static_cast<long long>( st.st_size ) );
+			continue;
+		}
+
+		buffer[ got ] = '\0';
+		Android_Log( 4, "WAD_DIRECT_OK %s size=%lld", fmt, static_cast<long long>( got ) );
+		return buffer;
+	}
+
+	return nullptr;
+}
+#endif
+
 /*
 ====================
 W_LoadWadFile
@@ -63,6 +134,14 @@ int W_LoadWadFile( const char* filename )
 	wadlist_t* pList = &wads[ iWadIndex ];
 
 	pList->wad_base = COM_LoadHunkFile( (char*)filename );
+#ifdef __ANDROID__
+	if( !pList->wad_base )
+	{
+		Android_Log( 4, "WAD_FS_FAIL file=%s base=%s game=%s",
+			filename, Android_GetGamePath(), com_gamedir );
+		pList->wad_base = W_LoadWadFileDirect( filename );
+	}
+#endif
 	if( !pList->wad_base )
 	{
 		if( iWadIndex == 0 )
