@@ -2,7 +2,7 @@
 #include "sound.h"
 #include "winquake.h"
 
-#include <SDL.h>
+#include <SDL2/SDL.h>
 #include <string.h>
 #include <stdlib.h>
 

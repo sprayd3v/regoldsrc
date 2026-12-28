@@ -93,12 +93,21 @@ BEGIN_SRC( TIER1_HEADER_FILES "Header Files" )
 END_SRC( TIER1_HEADER_FILES "Header Files" )
 
 add_library(
-	tier1 ${REGOLDSRC_LIB_TYPE}
+	tier1 ${REGOLDSRC_STATIC_LIB_TYPE}
 	${TIER1_SOURCE_FILES} ${TIER1_HEADER_FILES}
 )
 set_property(
 	TARGET tier1
 	PROPERTY FOLDER "Static Libraries"
+)
+
+target_link_libraries(
+	tier1 PUBLIC
+
+	$<${IS_WINDOWS}:ws2_32>
+
+	tier0
+	vstdlib
 )
 
 target_include_directories(

@@ -214,6 +214,10 @@ void Host_InitLocal()
 	Cvar_RegisterVariable( &sys_ticrate );
 	Cvar_RegisterVariable( &fps_max );
 	Cvar_RegisterVariable( &fps_override );
+	extern cvar_t gyro;
+	extern cvar_t gyro_sens;
+	Cvar_RegisterVariable( &gyro );
+	Cvar_RegisterVariable( &gyro_sens );
 	Cvar_RegisterVariable( &host_name );
 	Cvar_RegisterVariable( &host_limitlocal );
 
@@ -687,6 +691,21 @@ void Host_ClearMemory(bool bQuiet)
 	CM_FreePAS();
 	SV_ClearEntities();
 
+	// Drop any message state that referenced the old map's edict array.
+	// Without this, switching maps could leave gMsgEntity pointing at freed
+	// memory and the next map's entity spawn hit "NUM_FOR_EDICT: bad pointer".
+	extern edict_t* gMsgEntity;
+	extern qboolean gMsgStarted;
+	extern int gMsgDest;
+	extern int gMsgType;
+	extern sizebuf_t gMsgBuffer;
+	gMsgEntity = nullptr;
+	gMsgStarted = false;
+	gMsgDest = 0;
+	gMsgType = 0;
+	gMsgBuffer.cursize = 0;
+	gMsgBuffer.flags = 0;
+
 	if (!bQuiet)
 		Con_DPrintf(const_cast<char*>("Clearing memory\n"));
 
@@ -782,11 +801,17 @@ qboolean Host_FilterTime(float time)
 				flFPSMax = 100.0;
 		}
 
+#ifndef __ANDROID__
+		// Desktop honours fps_max. On Android the FPS cap is removed completely:
+		// frames are only paced by the display swap (vsync) / GPU speed, so the
+		// engine never artificially throttles to 20/60 FPS because of an archived
+		// fps_max value in config.cfg.
 		if (!cls.timedemo)
 		{
 			if (sys_timescale.value / (flFPSMax + 0.5) > flDelta)
 				return false;
 		}
+#endif
 	}
 
 	host_frametime = flDelta;

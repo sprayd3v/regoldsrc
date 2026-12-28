@@ -1,6 +1,8 @@
 #include "quakedef.h"
 #include "../common/android_support.h"
+#ifndef _WIN32
 #include <sys/sysinfo.h>
+#endif
 #include "client.h"
 #include "dll_state.h"
 #include "host_cmd.h"
@@ -212,6 +214,17 @@ void Host_InitializeGameDLL()
 
 	svs.dll_initialized = true;
 	LoadEntityDLLs(host_parms.basedir);
+
+	if (!gEntityInterface.pfnGameInit || !gEntityInterface.pfnPM_Init || !gEntityInterface.pfnRegisterEncoders)
+	{
+		Android_Log( 6, "Host_InitializeGameDLL: missing entity API (game=%p pm=%p enc=%p kv=%p dlls=%d)",
+			reinterpret_cast<void*>( gEntityInterface.pfnGameInit ),
+			reinterpret_cast<void*>( gEntityInterface.pfnPM_Init ),
+			reinterpret_cast<void*>( gEntityInterface.pfnRegisterEncoders ),
+			reinterpret_cast<void*>( gEntityInterface.pfnKeyValue ),
+			g_iextdllMac );
+		Sys_Error( "Couldn't load game DLL API (libhl/libclient missing?)" );
+	}
 
 	gEntityInterface.pfnGameInit();
 	gEntityInterface.pfnPM_Init(&g_svmove);
@@ -937,6 +950,7 @@ void Host_Map(qboolean bIsDemo, char* mapstring, char* mapName, qboolean loadGam
 
 	if (SV_SpawnServer(bIsDemo, mapName, NULL))
 	{
+		Android_Log( 4, "STAGE 21a SV_SpawnServer returned 1" );
 		ContinueLoadingProgressBar("Server", 7, 0.0);
 
 		if (loadGame)
@@ -952,7 +966,9 @@ void Host_Map(qboolean bIsDemo, char* mapstring, char* mapName, qboolean loadGam
 		else
 		{
 			SV_LoadEntities();
+			Android_Log( 4, "STAGE 21b entities loaded" );
 			SV_ActivateServer(TRUE);
+			Android_Log( 4, "STAGE 21c SV_ActivateServer done active=%d", (int)sv.active );
 
 			if (!sv.active)
 				return;
@@ -985,8 +1001,13 @@ void Host_Map(qboolean bIsDemo, char* mapstring, char* mapName, qboolean loadGam
 		}
 
 		if (cls.state)
+		{
+			Android_Log( 4, "STAGE 21d connect local" );
 			Cmd_ExecuteString(const_cast<char*>("connect local"), src_command);
+			Android_Log( 4, "STAGE 21e connect local returned" );
+		}
 	}
+	Android_Log( 4, "STAGE 21f Host_Map done" );
 }
 
 void Host_Map_f(void)

@@ -98,7 +98,12 @@ bool bIsMultiplayer( void )
 //Just loads a v_ model.
 void LoadVModel( const char *szViewModel, CBasePlayer *m_pPlayer )
 {
-	gEngfuncs.CL_LoadModel( szViewModel, &m_pPlayer->pev->viewmodel );
+	// pev->viewmodel is a string_t in the shared entvars layout so it can hold
+	// 64-bit string offsets on the server; CL_LoadModel still returns a 32-bit
+	// model index, so load through a temporary.
+	int modelIndex = 0;
+	gEngfuncs.CL_LoadModel( szViewModel, &modelIndex );
+	m_pPlayer->pev->viewmodel = modelIndex;
 }
 
 /*
@@ -213,7 +218,9 @@ BOOL CBasePlayerWeapon::DefaultDeploy( const char *szViewModel, const char *szWe
 	if( !CanDeploy() )
 		return FALSE;
 
-	gEngfuncs.CL_LoadModel( szViewModel, &m_pPlayer->pev->viewmodel );
+	int modelIndex = 0;
+	gEngfuncs.CL_LoadModel( szViewModel, &modelIndex );
+	m_pPlayer->pev->viewmodel = modelIndex;
 
 	SendWeaponAnim( iAnim, skiplocal, body );
 
@@ -878,7 +885,7 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 	}
 
 	// Copy in results of prediction code
-	to->client.viewmodel = player.pev->viewmodel;
+	to->client.viewmodel = (int)player.pev->viewmodel;
 	to->client.fov = player.pev->fov;
 	to->client.weaponanim = player.pev->weaponanim;
 	to->client.m_flNextAttack = player.m_flNextAttack;

@@ -35,18 +35,11 @@ extern globalvars_t				*gpGlobals;
 // Use this instead of ALLOC_STRING on constant strings
 #define STRING(offset)		(const char *)(gpGlobals->pStringBase + (string_t)(offset))
 
-#if !XASH_64BIT || CLIENT_DLL
+// string_t is pointer-sized on 64-bit targets (see common/const.h). Keep the
+// full pointer difference: the old XASH_64BIT fallback returned `int`, which
+// truncated ALLOC_STRING() offsets whenever the game library and engine string
+// base were more than 2 GB apart and produced invalid entity classnames.
 #define MAKE_STRING(str)	((string_t)(uintptr_t)(str) - (string_t)(uintptr_t)STRING(0))
-#else
-static inline int MAKE_STRING(const char *szValue)
-{
-	long long ptrdiff = szValue - STRING(0);
-	if( ptrdiff > INT_MAX || ptrdiff < INT_MIN )
-		return ALLOC_STRING( szValue );
-	else
-		return (int)ptrdiff;
-}
-#endif
 
 inline edict_t *FIND_ENTITY_BY_CLASSNAME(edict_t *entStart, const char *pszName) 
 {
@@ -166,7 +159,7 @@ inline BOOL FNullEnt(entvars_t* pev)				{ return pev == NULL || FNullEnt(OFFSET(
 
 // Testing strings for nullity
 #define iStringNull 0
-inline BOOL FStringNull(int iString)			{ return iString == iStringNull; }
+inline BOOL FStringNull(string_t iString)		{ return iString == iStringNull; }
 
 #define cchMapNameMost 32
 

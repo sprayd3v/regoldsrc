@@ -616,18 +616,24 @@ int Sys_InitGame(char* lpOrgCmdLine, char* pBaseDir, void* pwnd, int bIsDedicate
 	Sys_InitLauncherInterface();
 
 #if defined(GLQUAKE)
+	Android_Log( 4, "STAGE 12a GL_SetMode begin" );
 	if (GL_SetMode(pmainwindow, &maindc, &baseRC, 0, "opengl32.dll", lpOrgCmdLine))
 #endif
 	{
+		Android_Log( 4, "STAGE 12b Host_Init begin" );
 		TraceInit("Host_Init( &host_parms )", "Host_Shutdown()", 0);
 
 		Host_Init(&host_parms);
+
+		Android_Log( 4, "STAGE 12c Host_Init done initialized=%d", (int)host_initialized );
 
 		if (host_initialized)
 		{
 			TraceInit("Sys_InitAuthentication()", "Sys_ShutdownAuthentication()", 0);
 
+			Android_Log( 4, "STAGE 12d Sys_InitAuthentication begin" );
 			Sys_InitAuthentication();
+			Android_Log( 4, "STAGE 12e Sys_InitAuthentication done" );
 
 			if (g_bIsDedicatedServer)
 			{
@@ -670,6 +676,7 @@ int Sys_InitGame(char* lpOrgCmdLine, char* pBaseDir, void* pwnd, int bIsDedicate
 		}
 	}
 
+	Android_Log( 4, "STAGE 12z Sys_InitGame returning %d", bSuccess );
 	return bSuccess;
 }
 
@@ -886,16 +893,20 @@ int RunListenServer(void* instance, char* basedir, char* cmdline, char* postRest
 							Cbuf_AddText( androidStartupCommands );
 					}
 
-					// Android has no physical console key, so keep the console open
-					// from startup instead of relying on a touch gesture.
-					static char androidShowConsole[] = "toggleconsole\n";
-					Cbuf_AddText( androidShowConsole );
+					// Do not auto-open the VGUI console at startup: it overlays the
+					// menu/map-loading UI and can leave key_dest/VGUI focus in the
+					// console when a map command finishes. Launcher startup commands
+					// execute through the command buffer directly.
 					Android_Log( 4, "STAGE 16 startup commands queued" );
 #endif
 
 					Android_Log( 4, "STAGE 18 entering frame loop" );
 					while (true)
 					{
+						// Android has no fps_max pacing; the frame is paced by
+						// the vsync swap (or GPU speed when vsync is off). An
+						// extra 1 ms event wait here was pure per-frame latency
+						// on the render thread. Pump events without blocking.
 						game->SleepUntilInput(0);
 
 						if (eng->GetQuitting() != IEngine::QUIT_NOTQUITTING)

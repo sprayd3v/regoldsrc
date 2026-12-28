@@ -473,7 +473,19 @@ double Sys_FloatTime()
 
 	clock_gettime(1, &now);
 
-	return (double)(now.tv_sec - start_time.tv_sec) + now.tv_nsec / 1000000.0;
+	// tv_nsec is nanoseconds; convert the full (sec,nsec) difference to
+	// seconds. The old code divided by 1e6 and used the absolute now.tv_nsec
+	// without subtracting start_time.tv_nsec, which made the engine clock jump
+	// by hundreds of seconds every second (host_frametime spikes, simulation
+	// running at maximum speed / host framerate misreported).
+	long long sec = (long long)now.tv_sec - (long long)start_time.tv_sec;
+	long long nsec = (long long)now.tv_nsec - (long long)start_time.tv_nsec;
+	if( nsec < 0 )
+	{
+		nsec += 1000000000LL;
+		--sec;
+	}
+	return (double)sec + (double)nsec / 1000000000.0;
 #endif
 }
 
@@ -532,9 +544,11 @@ void GameSetBackground(bool bNewSetting)
 
 void ForceReloadProfile()
 {
+	Android_Log( 4, "FRP 1" );
 	Cbuf_AddText( const_cast<char*>("exec config.cfg\n") );
 	Cbuf_AddText( const_cast<char*>("+mlook\n") );
 	Cbuf_Execute();
+	Android_Log( 4, "FRP 2" );
 
 	if( COM_CheckParm( const_cast<char*>("-nomousegrab") ) )
 		Cvar_Set( const_cast<char*>("cl_mousegrab"), const_cast<char*>("0") );
@@ -544,6 +558,7 @@ void ForceReloadProfile()
 	Key_SetBinding( K_ESCAPE, "cancelselect" );
 
 	SDL_GL_SetSwapInterval( ( gl_vsync.value <= 0.0 ) - 1 );
+	Android_Log( 4, "FRP 3" );
 
 	if( cls.state != ca_dedicated )
 	{
@@ -1067,6 +1082,17 @@ void LoadEntityDLLs(char* szBaseDir)
 
 		char* pBuffer = (char*)pFileData;
 
+#ifdef __ANDROID__
+		// Android ships the game DLL as libhl.so in the APK's native library
+		// directory. PC liblist.gam files usually list "dlls\hl.dll" (gamedll)
+		// and/or "dlls/hl.so" (gamedll_linux); neither file exists on the
+		// user's storage, so FS_GetLocalPath() cannot resolve them. Collect the
+		// name here (preferring gamedll_linux) and load it through
+		// Android_ResolveModulePath() after parsing.
+		char szAndroidGameDll[512] = {};
+		bool bAndroidGameDllFromLinux = false;
+#endif
+
 		while (true)
 		{
 			pBuffer = COM_Parse(pBuffer);
@@ -1082,12 +1108,29 @@ void LoadEntityDLLs(char* szBaseDir)
 			Q_strncpy(szValue, com_token, ARRAYSIZE(szValue) - 1);
 			szValue[ARRAYSIZE(szValue) - 1] = 0;
 
+#ifdef __ANDROID__
+			if (Q_strcasecmp(szKey, "gamedll") && Q_strcasecmp(szKey, "gamedll_linux"))
+#else
 			if (Q_stricmp(szKey, GAMEDLL_KEY))
+#endif
 			{
 				DLL_SetModKey(&gmodinfo, szKey, szValue);
 			}
 			else
 			{
+#ifdef __ANDROID__
+				if (!Q_strcasecmp(szKey, "gamedll_linux"))
+				{
+					Q_strncpy(szAndroidGameDll, szValue, ARRAYSIZE(szAndroidGameDll) - 1);
+					szAndroidGameDll[ARRAYSIZE(szAndroidGameDll) - 1] = 0;
+					bAndroidGameDllFromLinux = true;
+				}
+				else if (!bAndroidGameDllFromLinux)
+				{
+					Q_strncpy(szAndroidGameDll, szValue, ARRAYSIZE(szAndroidGameDll) - 1);
+					szAndroidGameDll[ARRAYSIZE(szAndroidGameDll) - 1] = 0;
+				}
+#else
 				int iDllOverride = COM_CheckParm(const_cast<char*>("-dll"));
 
 				if (iDllOverride && iDllOverride < com_argc - 1)
@@ -1128,11 +1171,31 @@ void LoadEntityDLLs(char* szBaseDir)
 						Con_DPrintf(const_cast<char*>("Skipping non-shared library:  %s\n"), szValue);
 					}
 				}
+#endif
 			}
 		}
 		com_ignorecolons = false;
 		Mem_Free(pFileData);
 		FS_Close(hLibListFile);
+
+#ifdef __ANDROID__
+		{
+			int iDllOverride = COM_CheckParm(const_cast<char*>("-dll"));
+
+			if (iDllOverride && iDllOverride < com_argc - 1)
+			{
+				Q_strncpy(szAndroidGameDll, (char*)com_argv[iDllOverride + 1], ARRAYSIZE(szAndroidGameDll) - 1);
+				szAndroidGameDll[ARRAYSIZE(szAndroidGameDll) - 1] = 0;
+			}
+
+			if (!szAndroidGameDll[0])
+				Q_strncpy(szAndroidGameDll, "dlls/hl.so", ARRAYSIZE(szAndroidGameDll) - 1);
+
+			Android_Log(4, "Loading game module: requested='%s' resolved='%s'",
+				szAndroidGameDll, Android_ResolveModulePath(szAndroidGameDll));
+			LoadThisDll(szAndroidGameDll);
+		}
+#endif
 	}
 	else
 	{
@@ -1238,7 +1301,9 @@ static void LoadThisDll( char* szDllFilename )
 #ifdef __ANDROID__
 	// The HL game DLL is bundled as libhl.so in the APK. Keep szDllFilename
 	// unchanged for diagnostics and use only the resolved path for dlopen.
-	CSysModule* pModule = FS_LoadLibrary( Android_ResolveModulePath( szDllFilename ) );
+	const char* pszResolved = Android_ResolveModulePath( szDllFilename );
+	Android_Log( 4, "LoadThisDll: requested='%s' resolved='%s'", szDllFilename, pszResolved );
+	CSysModule* pModule = FS_LoadLibrary( pszResolved );
 #else
 	CSysModule* pModule = FS_LoadLibrary( szDllFilename );
 #endif
@@ -1253,6 +1318,7 @@ static void LoadThisDll( char* szDllFilename )
 
 		if( pFn )
 		{
+			Android_Log( 4, "LoadThisDll: GiveFnptrsToDll found in '%s'", szDllFilename );
 			pFn( &g_engfuncsExportedToDlls, &gGlobalVariables );
 
 			if( g_iextdllMac == MAX_EXT_DLLS )
@@ -1278,6 +1344,7 @@ static void LoadThisDll( char* szDllFilename )
 		else
 		{
 			Con_Printf( const_cast<char*>("Couldn't get GiveFnptrsToDll in %s\n"), szDllFilename );
+			Android_Log( 6, "LoadThisDll: GiveFnptrsToDll missing in '%s'", szDllFilename );
 #ifdef _WIN32
 			FreeLibrary((HMODULE)pModule);
 #else
@@ -1289,8 +1356,10 @@ static void LoadThisDll( char* szDllFilename )
 	{
 #ifdef WIN32
 		Con_Printf( const_cast<char*>("LoadLibrary failed on %s (%d)\n"), szDllFilename, GetLastError() );
+		Android_Log( 6, "LoadThisDll: failed to load '%s' (err=%lu)", szDllFilename, (unsigned long)GetLastError() );
 #else
 		Con_Printf( const_cast<char*>("LoadLibrary failed on %s: %s\n"), szDllFilename, dlerror() );
+		Android_Log( 6, "LoadThisDll: failed to load '%s': %s", szDllFilename, dlerror() );
 #endif
 	}
 }

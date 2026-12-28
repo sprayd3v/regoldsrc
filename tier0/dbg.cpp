@@ -74,6 +74,18 @@ SpewRetval_t DefaultSpewFunc( SpewType_t type, const tchar* pMsg )
 {
 	_tprintf( _T( "%s" ), pMsg );
 
+	// Mirror errors and warnings into the optional desktop diagnostics log.
+	const char* logPath = getenv( "REGOLDSRC_LOG" );
+	if( logPath && *logPath && ( type == SPEW_ERROR || type == SPEW_WARNING || type == SPEW_ASSERT ) )
+	{
+		FILE* logFile = fopen( logPath, "a" );
+		if( logFile )
+		{
+			fprintf( logFile, "[spew %d] %s", static_cast<int>( type ), pMsg );
+			fclose( logFile );
+		}
+	}
+
 	if( type == SPEW_ASSERT )
 		return SPEW_DEBUGGER;
 

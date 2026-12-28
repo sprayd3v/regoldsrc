@@ -423,7 +423,10 @@ void SV_AddLinksToPM_(areanode_t* node, float* pmove_mins, float* pmove_maxs)
 
 	for (l = node->solid_edicts.next; l != &node->solid_edicts; l = next)
 	{
-		check = (edict_t*)&l[-1];
+		// link_t is embedded at offsetof(edict_t, area); on 64-bit link_t is
+		// 16 bytes while area still starts at offset 8, so &l[-1] pointed
+		// 8 bytes before the edict. Use the proper container_of macro.
+		check = EDICT_FROM_AREA( l );
 		next = l->next;
 		if (check->v.groupinfo)
 		{

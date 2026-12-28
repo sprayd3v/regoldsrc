@@ -529,6 +529,24 @@ void CVideoMode_Common::AdjustWindowForMode( void )
 
 	game->SetWindowSize(width, height);
 
+#ifdef __ANDROID__
+	// Android ignores SetWindowSize (the SurfaceView defines the real size).
+	// Reflect the actual surface dimensions in the current video mode and vid
+	// so GL_BeginRendering, HUD/VGUI and touch coordinate mapping all agree.
+	if (SDL_Window* androidWindow = (SDL_Window*)game->GetMainWindow())
+	{
+		int actualW = 0, actualH = 0;
+		SDL_GetWindowSize(androidWindow, &actualW, &actualH);
+		if (actualW > 0 && actualH > 0)
+		{
+			mode->width = actualW;
+			mode->height = actualH;
+			vid.width = actualW;
+			vid.height = actualH;
+		}
+	}
+#endif
+
 	// Now center
 	CenterEngineWindow((HWND)game->GetMainWindow(), width, height);
 

@@ -29,6 +29,7 @@
 #include "BaseUI/IBaseUI.h"
 #include "cl_dll/IGameClientExports.h"
 #include "steam/friends/IFriendsUser.h"
+#include "steam/steam_api.h"
 
 static CBasePanel* staticPanel = nullptr;
 
@@ -53,6 +54,12 @@ IGameClientExports* GameClientExports()
 }
 
 cl_enginefunc_t* engine = nullptr;
+
+#ifndef __ANDROID__
+// GameUI is a separate DLL on desktop platforms; the engine's gEngfuncs is not
+// exported, so GameUI keeps its own copy filled in CGameUI::Start.
+cl_enginefunc_t gEngfuncs = {};
+#endif
 
 IBaseSystem* g_pSystemWrapper = nullptr;
 
@@ -313,7 +320,13 @@ void CGameUI::RunFrame()
 			m_bTryingToLoadTracker = false;
 			m_flRetryPlatformReleaseMessageTime = 0;
 
-			g_VModuleLoader.LoadPlatformModules( m_FactoryList, m_iNumFactories, false );
+			// The legacy platform modules (ServerBrowser/Friends) call into
+			// Steam and abort the process when Steam is not running. Only load
+			// them when the Steam API is available; offline play skips them.
+			if( SteamApps() )
+			{
+				g_VModuleLoader.LoadPlatformModules( m_FactoryList, m_iNumFactories, false );
+			}
 
 			for( int i = 0; i < g_VModuleLoader.GetModuleCount(); ++i )
 			{

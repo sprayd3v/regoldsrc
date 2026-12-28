@@ -161,6 +161,25 @@ void VGuiWrap2_Paint()
 	pnt.y = 0;
 	rect.top = 0;
 
+#ifdef __ANDROID__
+	{
+		// Keep VGUI2 in the same coordinate space as the active render target
+		// (scaled FBO size) and the normalized touch/synthetic-mouse input.
+		extern int g_AndroidRenderWidth;
+		extern int g_AndroidRenderHeight;
+		pnt.x = 0;
+		pnt.y = 0;
+		if( g_AndroidRenderWidth > 0 && g_AndroidRenderHeight > 0 )
+		{
+			rect.right = g_AndroidRenderWidth;
+			rect.bottom = g_AndroidRenderHeight;
+		}
+		else
+		{
+			SDL_GetWindowSize( pmainwindow, (int*)&rect.right, (int*)&rect.bottom );
+		}
+	}
+#else
 	if( VideoMode_IsWindowed() )
 	{
 		SDL_GetWindowPosition( pmainwindow, (int*)&pnt.x, (int*)&pnt.y);
@@ -172,6 +191,7 @@ void VGuiWrap2_Paint()
 		pnt.y = 0;
 		VideoMode_GetCurrentVideoMode((int*)&rect.right, (int*)&rect.bottom, NULL );
 	}
+#endif
 
 	rect.bottom += rect.top;
 

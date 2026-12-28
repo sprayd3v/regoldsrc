@@ -29,7 +29,9 @@
 #include "precompiled.h"
 
 #include <algorithm>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 float g_flDummyFloat = 1.0f;
 CBaseFileSystem *CBaseFileSystem::s_pFileSystem;
@@ -353,7 +355,7 @@ FileHandle_t CBaseFileSystem::FindFile(CSearchPath *path, const char *pFileName,
 		fh->m_pFile         = fp;
 		fh->m_nStartOffset  = 0;
 		fh->m_nLength       = buf.st_size;
-		fh->m_nFileTime     = std::max( buf.st_ctime, buf.st_mtime );
+		fh->m_nFileTime     = ( std::max )( buf.st_ctime, buf.st_mtime );
 		fh->m_bPack         = false;
 		fh->m_bErrorFlagged = false;
 	}

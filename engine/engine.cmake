@@ -16,9 +16,10 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 	SRC_GRP(
 		SOURCES
 		"${SRCDIR}/common/BaseSystemModule.cpp"
-		"${SRCDIR}/common/FilePaths.cpp"
-		"${SRCDIR}/common/ObjectList.cpp"
-		"${SRCDIR}/common/TokenLine.cpp"
+		"${SRCDIR}/common/FilePaths.cpp"       
+		"${SRCDIR}/common/ObjectList.cpp"      
+		"${SRCDIR}/common/TokenLine.cpp"       
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/common/android_support.cpp>"
 		"cl_extrap.cpp"
 		"download.cpp"
 		"bitmap_win.cpp"
@@ -83,7 +84,7 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"snd_dma.cpp"
 		"snd_mem.cpp"
 		"snd_mix.cpp"
-		"snd_sdl.cpp"
+		"$<$<NOT:$<BOOL:${IS_WINDOWS}>>:snd_sdl.cpp>"
 		"sv_remoteaccess.cpp"
 		"sv_user.cpp"
 		"sv_log.cpp"
@@ -112,6 +113,7 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"vgui_int.cpp"
 		"$<$<NOT:$<BOOL:${ANDROID}>>:vgui_intwrap.cpp>"
 		"vgui_intwrap2.cpp"
+		"Xash3D_ServerSupp.cpp"
 		"view.cpp"
 		"voice.cpp"
 		"voice_gain.cpp"
@@ -129,7 +131,7 @@ BEGIN_SRC( ENGINE_SOURCE_FILES "Source Files" )
 		"${SRCDIR}/public/steamid.cpp"
 		"${SRCDIR}/public/sys_procinfo.cpp"
 		"${SRCDIR}/public/vgui_controls/vgui_controls.cpp"
-		"$<$<NOT:$<BOOL:${ANDROID}>>:snd_win.cpp>"
+		"$<${IS_WINDOWS}:snd_win.cpp>"
 		"sv_move.cpp"
 		"sv_pmove.cpp"
 		"$<${HL25_WEBM_PLAYER}:webm_video.cpp>"
@@ -388,6 +390,12 @@ function( add_engine )
 	install_library( TARGET ${ARGS_TARGET} INSTALL_DEST "${GAMEDIR}" )
 	set_property( TARGET ${ARGS_TARGET} PROPERTY FOLDER "Engine Libraries" )
 
+	if( WIN32 )
+		# Keep a linker map next to the engine DLLs so crash offsets can be
+		# resolved to symbols without a debugger.
+		target_link_options( ${ARGS_TARGET} PRIVATE /MAP )
+	endif()
+
 	target_compile_definitions(
 		${ARGS_TARGET} PRIVATE
 
@@ -414,6 +422,7 @@ function( add_engine )
 
 		$<${IS_WINDOWS}:winmm>
 		$<${IS_WINDOWS}:wsock32>
+		$<${IS_WINDOWS}:ws2_32>
 		$<${IS_WINDOWS}:dinput>
 		$<${IS_WINDOWS}:dxguid>
 		$<${IS_WINDOWS}:ddraw>

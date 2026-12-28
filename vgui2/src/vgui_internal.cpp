@@ -10,8 +10,23 @@
 
 IKeyValues *g_pKeyValues;
 
+#ifndef __ANDROID__
+// On desktop platforms vgui2 is a separate DLL from the engine and from
+// vgui2_controls. It therefore needs its own definitions of these globals;
+// on Android everything is linked into libregoldsrc.so and the engine's
+// definitions are used instead (duplicates would fail to link).
+IKeyValues *keyvalues()
+{
+	return g_pKeyValues;
+}
+#endif
+
 namespace vgui2
 {
+#ifndef __ANDROID__
+vgui2::ISurface *g_pSurface = nullptr;
+#endif
+
 
 //-----------------------------------------------------------------------------
 // Purpose: finds a particular interface in the factory set

@@ -18,6 +18,7 @@ BEGIN_SRC( GAMEUI_SOURCE_FILES "Source Files" )
 		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/public/interface.cpp>"
 
 		"BackgroundMenuButton.cpp"
+		"$<$<NOT:$<BOOL:${ANDROID}>>:${SRCDIR}/common/android_support.cpp>"
 		"BasePanel.cpp"
 		"BitmapButton.cpp"
 		"BitmapImagePanel.cpp"
@@ -268,3 +269,4 @@ target_link_libraries(
 )
 
 target_use_sdl2( GameUI )
+target_use_steam_api( GameUI )

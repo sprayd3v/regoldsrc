@@ -26,12 +26,19 @@ BEGIN_SRC( VGUI2_SURFACELIB_HEADER_FILES "Header Files" )
 END_SRC( VGUI2_SURFACELIB_HEADER_FILES "Header Files" )
 
 add_library(
-	vgui2_surfacelib ${REGOLDSRC_LIB_TYPE}
+	vgui2_surfacelib ${REGOLDSRC_STATIC_LIB_TYPE}
 	${VGUI2_SURFACELIB_SOURCE_FILES} ${VGUI2_SURFACELIB_HEADER_FILES}
 )
 set_property(
 	TARGET vgui2_surfacelib
 	PROPERTY FOLDER "Static Libraries"
+)
+
+target_link_libraries(
+	vgui2_surfacelib PUBLIC
+
+	tier0
+	tier1
 )
 
 target_include_directories(

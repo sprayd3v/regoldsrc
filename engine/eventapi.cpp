@@ -12,6 +12,12 @@
 #include "sound.h"
 #include "r_studio.h"
 
+unsigned short EV_IndexForEvent( const char* name );
+const char* EV_EventForIndex( unsigned short index );
+void EV_PlayerTraceExt( float* start, float* end, int traceFlags, int (*pfnIgnore)( physent_t* pe ), pmtrace_t* tr );
+const char* EV_SoundForIndex( int index );
+msurface_t* EV_TraceSurface( int ground, float* vstart, float* vend );
+
 event_api_t eventapi = 
 {
 	EVENT_API_VERSION,
@@ -35,8 +41,54 @@ event_api_t eventapi =
 	&EV_PlaybackEvent,
 	&PM_CL_TraceTexture,
 	&S_StopSound,
-	&EV_KillEvents
+	&EV_KillEvents,
+	&EV_IndexForEvent,
+	&EV_EventForIndex,
+	&EV_PlayerTraceExt,
+	&EV_SoundForIndex,
+	&EV_TraceSurface
 };
+
+unsigned short EV_IndexForEvent( const char* name )
+{
+	if( !name || !*name )
+		return 0;
+
+	for( int i = 1; i < EVENT_MAX_EVENTS && cl.event_precache[ i ].filename[ 0 ]; ++i )
+	{
+		if( !Q_strcasecmp( cl.event_precache[ i ].filename, name ) )
+			return static_cast<unsigned short>( i );
+	}
+
+	return 0;
+}
+
+const char* EV_EventForIndex( unsigned short index )
+{
+	if( index < EVENT_MAX_EVENTS && cl.event_precache[ index ].filename[ 0 ] )
+		return cl.event_precache[ index ].filename;
+
+	return nullptr;
+}
+
+void EV_PlayerTraceExt( float* start, float* end, int traceFlags, int (*pfnIgnore)( physent_t* pe ), pmtrace_t* tr )
+{
+	if( tr )
+		*tr = PM_PlayerTraceEx( start, end, traceFlags, pfnIgnore );
+}
+
+const char* EV_SoundForIndex( int index )
+{
+	if( index >= 0 && index < MAX_SOUNDS && cl.sound_precache[ index ] )
+		return cl.sound_precache[ index ]->name;
+
+	return nullptr;
+}
+
+msurface_t* EV_TraceSurface( int ground, float* vstart, float* vend )
+{
+	return nullptr;
+}
 
 void EV_PlaySound( int ent, float* origin, int channel, const char* sample, 
 				   float volume, float attenuation, int fFlags, int pitch )

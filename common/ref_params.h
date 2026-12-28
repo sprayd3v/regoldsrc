@@ -70,6 +70,9 @@ typedef struct ref_params_s
 	int		nextView;			// the renderer calls ClientDLL_CalcRefdef() and Renderview
 								// so long in cycles until this value is 0 (multiple views)
 	int		onlyClientDraw;		// if !=0 nothing is drawn by the engine except clientDraw functions
+	// Xash3D/HLSDK extension: keep the layout identical to hlsdk-portable so
+	// client.dll's V_CalcRefdef never reads/writes past this struct.
+	float	fov_x, fov_y;		// actual fov can be overridden on nextView
 } ref_params_t;
 
 #endif // !REF_PARAMSH

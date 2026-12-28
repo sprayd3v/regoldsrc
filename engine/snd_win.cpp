@@ -10,6 +10,15 @@
 
 extern qboolean Win32AtLeastV4;
 
+// Mouse input no longer uses DirectInput since HL25; these live in snd_sdl.cpp
+// on SDL platforms, so provide the Windows definitions here.
+qboolean g_fUseDInput = false;
+
+void SetMouseEnable( qboolean fEnable )
+{
+	//Nothing since HL25
+}
+
 #define iDirectSoundCreate(a,b,c)	pDirectSoundCreate(a,b,c)
 
 HRESULT(WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS, IUnknown FAR *pUnkOuter);

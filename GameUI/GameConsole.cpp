@@ -46,6 +46,22 @@ void CGameConsole::Initialize()
 	vgui2::surface()->GetScreenSize( swide, stall );
 
 	//Compute console size
+#ifdef __ANDROID__
+	// The Android soft keyboard is drawn as an overlay over the bottom part of
+	// the game. Keep the console panel (including its input line) in the top
+	// portion of the screen so it stays readable while typing.
+	int wide = swide - 40;
+
+	if( wide > 560 )
+		wide = 560;
+
+	int tall = stall - 40;
+
+	if( tall > 230 )
+		tall = 230;
+
+	m_pConsole->SetBounds( 20, 20, wide, tall );
+#else
 	int wide = swide - 80;
 
 	if( wide > 560 )
@@ -57,6 +73,7 @@ void CGameConsole::Initialize()
 		tall = 400;
 
 	m_pConsole->SetBounds( 40, 40, wide, tall );
+#endif
 
 	m_bInitialized = true;
 

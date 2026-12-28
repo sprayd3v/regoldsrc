@@ -73,8 +73,8 @@ typedef struct point_s
 class GoldSourceInput : public AbstractInput
 {
 public:
-	virtual void IN_ClientMoveEvent( float forwardmove, float sidemove ) {}
-	virtual void IN_ClientLookEvent( float relyaw, float relpitch ) {}
+	virtual void IN_ClientMoveEvent( float forwardmove, float sidemove );
+	virtual void IN_ClientLookEvent( float relyaw, float relpitch );
 	virtual void IN_Move( float frametime, usercmd_t *cmd );
 	virtual void IN_MouseEvent( int mstate );
 	virtual void IN_ClearStates( void );
@@ -105,6 +105,13 @@ protected:
 	int         mouseinitialized;
 	void* sdl2Lib;
 	bool ignoreNextDelta;
+	// Touch / gyroscope input forwarded by the engine (IN_ClientMoveEvent /
+	// IN_ClientLookEvent). Without these, the GoldSource input backend ignores
+	// mobile touch look, the movement pad and gyro aiming entirely.
+	float touch_look_yaw;
+	float touch_look_pitch;
+	float touch_forward;
+	float touch_side;
 };
 #endif
 

@@ -2,7 +2,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <signal.h>
 #include "interface.h"
 #include "../common/android_support.h"

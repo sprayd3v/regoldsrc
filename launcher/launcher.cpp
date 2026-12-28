@@ -26,6 +26,20 @@ char com_gamedir[ MAX_PATH ] = {};
 
 IFileSystem* g_pFileSystem = nullptr;
 
+static void LauncherLog( const char* msg )
+{
+	const char* logPath = getenv( "REGOLDSRC_LOG" );
+	if( logPath && *logPath )
+	{
+		FILE* f = fopen( logPath, "a" );
+		if( f )
+		{
+			fprintf( f, "[hl.exe] %s\n", msg );
+			fclose( f );
+		}
+	}
+}
+
 bool LR_FileExists( const char* pszFilename )
 {
 	struct stat buf;
@@ -344,9 +358,13 @@ int CALLBACK WinMain(
 	WSADATA WSAData;
 	WSAStartup( MAKEWORD( 2, 0 ), &WSAData );
 
+	LauncherLog( "WinMain entered" );
+
 	registry->Init();
 
 	cmdline->CreateCmdLine( GetCommandLineA() );
+
+	LauncherLog( cmdline->GetCmdLine() );
 
 	char Filename[ 256 ];
 
@@ -438,13 +456,20 @@ int CALLBACK WinMain(
 		auto hModule = LoadFilesystemModule( Filename, cmdline->CheckParm( "-game", nullptr ) != nullptr );
 	
 		if( !hModule )
+		{
+			LauncherLog( "LoadFilesystemModule failed" );
 			break;
+		}
+
+		LauncherLog( "filesystem module loaded" );
 
 		{
 			auto factoryFn = Sys_GetFactory( hModule );
 
 			g_pFileSystem = static_cast<IFileSystem*>( factoryFn( FILESYSTEM_INTERFACE_VERSION, nullptr ) );
 		}
+
+		LauncherLog( g_pFileSystem ? "filesystem interface ok" : "filesystem interface NULL" );
 
 		g_pFileSystem->Mount();
 
@@ -459,16 +484,24 @@ int CALLBACK WinMain(
 		SetEngineDLL( &pszLibFileName );
 
 
+		LauncherLog( pszLibFileName );
+
 		auto hLibModule = Sys_LoadModule( pszLibFileName );
+
+		LauncherLog( hLibModule ? "engine module loaded" : "engine module load failed" );
 
 		if( hLibModule )
 		{
 			auto factoryFn = Sys_GetFactory( hLibModule );
 
+			LauncherLog( factoryFn ? "engine factory found" : "engine factory NULL" );
+
 			if( factoryFn )
 			{
 				auto pEngine = static_cast<IEngineAPI*>( factoryFn( ENGINE_LAUNCHER_INTERFACE_VERSION, nullptr ) );
 			
+				LauncherLog( pEngine ? "engine interface ok" : "engine interface NULL" );
+
 				if( pEngine )
 				{
 					runResult = static_cast<EngineRunResult>( 
@@ -481,6 +514,10 @@ int CALLBACK WinMain(
 							Sys_GetFactory( hModule )
 						)
 					);
+
+					char resultText[ 64 ];
+					snprintf( resultText, sizeof( resultText ), "engine Run returned %d", static_cast<int>( runResult ) );
+					LauncherLog( resultText );
 				}
 			}
 

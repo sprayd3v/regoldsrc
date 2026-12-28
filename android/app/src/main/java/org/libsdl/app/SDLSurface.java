@@ -34,7 +34,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     protected SensorManager mSensorManager;
     protected Display mDisplay;
 
-    // Keep track of the surface size to normalize touch events
+    // Keep track of the surface buffer size (used by SDL/EGL)
     protected float mWidth, mHeight;
 
     // Is SurfaceView ready for rendering
@@ -110,6 +110,10 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             return;
         }
 
+        // Never call SurfaceHolder.setFixedSize() here: it makes the
+        // SurfaceView's surface layer itself that small (top-left quarter of the
+        // display) instead of upscaling it. Keep the native full-screen buffer
+        // so the engine fills the entire panel edge-to-edge.
         mWidth = width;
         mHeight = height;
         int nDeviceWidth = width;
@@ -199,6 +203,12 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         /* Ref: http://developer.android.com/training/gestures/multi.html */
         int touchDevId = event.getDeviceId();
         final int pointerCount = event.getPointerCount();
+        // Touch events are reported in full-screen view coordinates, while
+        // mWidth/mHeight may be the lower-resolution fixed surface buffer.
+        // Normalize against the view so the engine's (buffer-space) touch
+        // controls line up with what is displayed.
+        final float touchWidth = getWidth() > 0 ? (float)getWidth() : mWidth;
+        final float touchHeight = getHeight() > 0 ? (float)getHeight() : mHeight;
         int action = event.getActionMasked();
         int pointerFingerId;
         int i = -1;
@@ -239,8 +249,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 case MotionEvent.ACTION_MOVE:
                     for (i = 0; i < pointerCount; i++) {
                         pointerFingerId = event.getPointerId(i);
-                        x = event.getX(i) / mWidth;
-                        y = event.getY(i) / mHeight;
+                        x = event.getX(i) / touchWidth;
+                        y = event.getY(i) / touchHeight;
                         p = event.getPressure(i);
                         if (p > 1.0f) {
                             // may be larger than 1.0f on some devices
@@ -264,8 +274,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                     }
 
                     pointerFingerId = event.getPointerId(i);
-                    x = event.getX(i) / mWidth;
-                    y = event.getY(i) / mHeight;
+                    x = event.getX(i) / touchWidth;
+                    y = event.getY(i) / touchHeight;
                     p = event.getPressure(i);
                     if (p > 1.0f) {
                         // may be larger than 1.0f on some devices
@@ -278,8 +288,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 case MotionEvent.ACTION_CANCEL:
                     for (i = 0; i < pointerCount; i++) {
                         pointerFingerId = event.getPointerId(i);
-                        x = event.getX(i) / mWidth;
-                        y = event.getY(i) / mHeight;
+                        x = event.getX(i) / touchWidth;
+                        y = event.getY(i) / touchHeight;
                         p = event.getPressure(i);
                         if (p > 1.0f) {
                             // may be larger than 1.0f on some devices

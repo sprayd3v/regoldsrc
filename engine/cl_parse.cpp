@@ -407,6 +407,7 @@ qboolean CL_CheckFile(sizebuf_t *msg, char *filename)
 		}
 		else
 		{
+			Android_Log( 4, "STAGE 22 RES missing file '%s' (http=%d)", file, CL_CanUseHTTPDownload() ? 1 : 0 );
 			if (CL_CanUseHTTPDownload())
 			{
 				CL_QueueHTTPDownload(file);
@@ -689,6 +690,7 @@ void CL_RegisterResources(sizebuf_t *msg)
 	}
 	else
 	{
+		Android_Log( 4, "STAGE 22 CL_RegisterResources begin state=%d signon=%d", (int)cls.state, cls.signon );
 		if (fs_startup_timings.value != 0.0)
 			AddStartupTiming("begin CL_RegisterResources()");
 
@@ -857,6 +859,7 @@ void CL_BatchResourceRequest()
 
 	CL_HTTPStop_f();
 
+	Android_Log( 4, "STAGE 22 CL_BatchResourceRequest begin state=%d totalToTransfer=%d", (int)cls.state, cls.dl.nTotalToTransfer );
 	// ...
 	for (p = cl.resourcesneeded.pNext; p != NULL && p != &cl.resourcesneeded; p = n)
 	{
@@ -931,6 +934,9 @@ void CL_BatchResourceRequest()
 		StartLoadingProgressBar(filename, CL_GetDownloadQueueSize());
 		SetLoadingProgressBarStatusText("#GameUI_VerifyingAndDownloading");
 	}
+
+	Android_Log( 4, "STAGE 22 CL_BatchResourceRequest after scan msg=%d dlqueue=%d neededEmpty=%d",
+		msg.cursize, CL_GetDownloadQueueSize(), (cl.resourcesneeded.pNext == &cl.resourcesneeded) ? 1 : 0 );
 
 	if (cls.state != ca_disconnected)
 	{
@@ -1102,6 +1108,7 @@ void CL_ParseResourceList()
 
 	SetLoadingProgressBarStatusText("#GameUI_VerifyingResources");
 
+	Android_Log( 4, "STAGE 22 CL_ParseResourceList total=%d", total );
 	CL_StartResourceDownloading(const_cast<char*>("Verifying and downloading resources...\n"), false);
 }
 

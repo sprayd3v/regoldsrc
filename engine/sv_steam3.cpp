@@ -286,7 +286,13 @@ void CSteam3Server::Activate()
 		}
 
 		if (!SteamGameServer_Init(unIP, usSteamPort, gamePort, 0xFFFFu, eSMode, gpszVersionString))
-			Sys_Error("Unable to initialize Steam.");
+		{
+			// Steam is optional for local/offline play. Keep going without it.
+			Con_Printf(const_cast<char*>("Unable to initialize Steam game server; running without Steam.\n"));
+			m_bLoggedOn = false;
+			m_bLogOnResult = false;
+			return;
+		}
 
 		SteamGameServer()->SetProduct(gpszProductString);
 		SteamGameServer()->SetModDir(gamedir);
@@ -322,7 +328,7 @@ void CSteam3Server::Activate()
 
 void CSteam3Server::Shutdown()
 {
-	if (m_bLoggedOn)
+	if (m_bLoggedOn && SteamGameServer())
 	{
 		SteamGameServer()->EnableHeartbeats(0);
 		SteamGameServer()->LogOff();
@@ -337,7 +343,7 @@ bool CSteam3Server::NotifyClientConnect(client_t *client, const void *pvSteam2Ke
 	class CSteamID steamIDClient;
 	bool bRet = false;
 
-	if (client == NULL || !m_bLoggedOn)
+	if (client == NULL || !m_bLoggedOn || !SteamGameServer())
 		return false;
 
 	client->network_userid.idtype = AUTH_IDTYPE_STEAM;
@@ -350,7 +356,7 @@ bool CSteam3Server::NotifyClientConnect(client_t *client, const void *pvSteam2Ke
 
 bool CSteam3Server::NotifyBotConnect(client_t *client)
 {
-	if (client == NULL || !m_bLoggedOn)
+	if (client == NULL || !m_bLoggedOn || !SteamGameServer())
 		return false;
 
 	client->network_userid.idtype = AUTH_IDTYPE_LOCAL;
@@ -361,7 +367,7 @@ bool CSteam3Server::NotifyBotConnect(client_t *client)
 
 void CSteam3Server::NotifyClientDisconnect(client_t *cl)
 {
-	if (!cl || !m_bLoggedOn)
+	if (!cl || !m_bLoggedOn || !SteamGameServer())
 		return;
 
 	if (cl->network_userid.idtype == AUTH_IDTYPE_STEAM || cl->network_userid.idtype == AUTH_IDTYPE_LOCAL)
@@ -372,6 +378,9 @@ void CSteam3Server::NotifyClientDisconnect(client_t *cl)
 
 void CSteam3Server::NotifyOfLevelChange(bool bForce)
 {
+	if (!m_bLoggedOn || !SteamGameServer())
+		return;
+
 	SendUpdatedServerDetails();
 	bool iHasPW = (sv_password.string[0] && Q_strcasecmp(sv_password.string, "none"));
 	SteamGameServer()->SetPasswordProtected(iHasPW);
@@ -407,6 +416,9 @@ void CSteam3Server::RunFrame()
 	static double s_fLastRunFragsUpdate;
 	static double s_fLastRunCallback;
 	static double s_fLastRunSendPackets;
+
+	if (!m_bLoggedOn || !SteamGameServer())
+		return;
 
 	if (svs.maxclients <= 1)
 		return;
@@ -484,6 +496,9 @@ void CSteam3Server::RunFrame()
 
 void CSteam3Server::SendUpdatedServerDetails()
 {
+	if (!m_bLoggedOn || !SteamGameServer())
+		return;
+
 	int botCount = 0;
 	if (svs.maxclients > 0)
 	{
@@ -533,7 +548,14 @@ void CSteam3Client::InitClient()
 			}
 		}
 		if( !SteamAPI_Init() )
-			Sys_Error( "Failed to initalize authentication interface. Exiting...\n" );
+		{
+			// Steam is not running or the game was started outside of Steam.
+			// Allow local/offline play instead of aborting startup.
+			Con_Printf( const_cast<char*>( "Steam initialization failed; continuing without Steam.\n" ) );
+			m_bLoggedOn = false;
+			m_bLogOnResult = false;
+			return;
+		}
 		m_bLogOnResult = false;
 	}
 }
@@ -569,6 +591,9 @@ void CSteam3Client::TerminateConnection( uint32 unIPServer, uint16 usPortServer 
 
 void CSteam3Client::RunFrame()
 {
+	if( !m_bLoggedOn )
+		return;
+
 	SteamAPI_RunCallbacks();
 }
 
@@ -675,7 +700,7 @@ void Steam_RunFrame()
 
 void Steam_SetCVar(const char *pchKey, const char *pchValue)
 {
-	if (Steam3Server())
+	if (Steam3Server() && SteamGameServer())
 	{
 		SteamGameServer()->SetKeyValue(pchKey, pchValue);
 	}
@@ -785,7 +810,7 @@ void Master_SetMaster_f()
 	const char * pszCmd;
 
 	i = Cmd_Argc();
-	if (!Steam3Server())
+	if (!Steam3Server() || !SteamGameServer())
 	{
 		Con_Printf(const_cast<char*>("Usage:\nSetmaster unavailable, start a server first.\n"));
 		return;

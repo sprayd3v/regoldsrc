@@ -18,6 +18,10 @@
 #ifndef __ANDROID__
 #include <WSipx.h>
 #include <winsock.h>
+#ifdef _WIN32
+// Winsock uses plain int lengths; POSIX uses socklen_t.
+typedef int socklen_t;
+#endif
 #else
 #include <sys/socket.h>
 #include <netinet/in.h>

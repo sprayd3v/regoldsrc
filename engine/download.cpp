@@ -295,14 +295,11 @@ int CL_GetDownloadQueueSize()
 
 int CL_CanUseHTTPDownload()
 {
-	if (cl.downloadUrl[0])
-	{
-
-		const char *serverMapName = DL_SharedVarArgs(const_cast<char*>("%s:%s"), cls.servername, cl.levelname);
-
-		return !TheDownloadManager.HasMapBeenDownloadedFromServer(serverMapName);
-	}
-
+	// The legacy HTTP downloader is driven by SteamHTTP callbacks. On Android
+	// and offline desktop runs there is no Steam client to deliver them, so
+	// queueing files there leaves the loading screen stuck forever at
+	// "Verifying and downloading resources". Use the in-game UDP "dlfile"
+	// protocol instead, which the game server serves directly.
 	return 0;
 }
 

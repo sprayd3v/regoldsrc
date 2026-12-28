@@ -42,7 +42,9 @@ struct DeathNoticeItem {
 #define MAX_DEATHNOTICES	4
 static int DEATHNOTICE_DISPLAY_TIME = 6;
 
-#define DEATHNOTICE_TOP		32
+// Kept below the top-right mobile touch row (MENU / CONSOLE / LAYOUT / SCORE)
+// so the kill feed is never covered by the on-screen buttons or a notch.
+#define DEATHNOTICE_TOP		100
 
 DeathNoticeItem rgDeathNoticeList[MAX_DEATHNOTICES + 1];
 
@@ -96,8 +98,14 @@ int CHudDeathNotice::Draw( float flTime )
 
 	int gap = 20;
 
-	const wrect_t& sprite = gHUD.GetSpriteRect(m_HUD_d_skull);
-	gap = sprite.bottom - sprite.top;
+	// d_skull may be missing from the loaded hud.txt (for example when playing
+	// on a server whose mod uses its own HUD sprites). Guard the lookup so the
+	// feed still renders text instead of reading an invalid sprite rect.
+	if( m_HUD_d_skull >= 0 )
+	{
+		const wrect_t& sprite = gHUD.GetSpriteRect(m_HUD_d_skull);
+		gap = sprite.bottom - sprite.top;
+	}
 
 	SCREENINFO screenInfo;
 
@@ -128,8 +136,15 @@ int CHudDeathNotice::Draw( float flTime )
 			// Draw the death notice
 			y = YRES( DEATHNOTICE_TOP ) + 2 + ( gap * i );  //!!!
 
-			int id = ( rgDeathNoticeList[i].iId == -1 ) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
-			x = ScreenWidth - ConsoleStringLen( rgDeathNoticeList[i].szVictim ) - ( gHUD.GetSpriteRect(id).right - gHUD.GetSpriteRect(id).left ) - 4;
+			int id = ( rgDeathNoticeList[i].iId < 0 ) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
+			int sprW = 0, sprH = 0;
+			if( id >= 0 )
+			{
+				const wrect_t& sprRect = gHUD.GetSpriteRect(id);
+				sprW = sprRect.right - sprRect.left;
+				sprH = sprRect.bottom - sprRect.top;
+			}
+			x = ScreenWidth - ConsoleStringLen( rgDeathNoticeList[i].szVictim ) - sprW - 4;
 
 			if( !rgDeathNoticeList[i].iSuicide )
 			{
@@ -147,11 +162,13 @@ int CHudDeathNotice::Draw( float flTime )
 				r = 10;	g = 240; b = 10;  // display it in sickly green
 			}
 
-			// Draw death weapon
-			SPR_Set( gHUD.GetSprite(id), r, g, b );
-			SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect(id) );
-
-			x += ( gHUD.GetSpriteRect(id).right - gHUD.GetSpriteRect(id).left );
+			// Draw death weapon (skipped when the sprite is unavailable)
+			if( id >= 0 && sprW > 0 && sprH > 0 )
+			{
+				SPR_Set( gHUD.GetSprite(id), r, g, b );
+				SPR_DrawAdditive( 0, x, y, &gHUD.GetSpriteRect(id) );
+				x += sprW;
+			}
 
 			// Draw victims name (if it was a player that was killed)
 			if( rgDeathNoticeList[i].iNonPlayerKill == FALSE )
@@ -179,7 +196,14 @@ int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbu
 
 	char killedwith[32];
 	strcpy( killedwith, "d_" );
-	strlcat( killedwith, READ_STRING(), sizeof( killedwith ));
+	const char *weapon = READ_STRING();
+	// CS 1.6-style DeathMsg inserts a headshot byte before the weapon name.
+	// With headshot=0 READ_STRING returns an empty string; with headshot=1 the
+	// first character is 0x01 followed by the weapon name. Strip it so the
+	// notice still parses cleanly on CS servers.
+	if( weapon[0] == 1 )
+		weapon++;
+	strlcat( killedwith, weapon, sizeof( killedwith ));
 
 	gHUD.m_Scoreboard.DeathMsg( killer, victim );
 
@@ -196,6 +220,9 @@ int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbu
 		memmove( rgDeathNoticeList, rgDeathNoticeList + 1, sizeof(DeathNoticeItem) * MAX_DEATHNOTICES );
 		i = MAX_DEATHNOTICES - 1;
 	}
+
+	// Reused slots must not inherit flags/colors from the previous notice.
+	memset( &rgDeathNoticeList[i], 0, sizeof(DeathNoticeItem) );
 
 	gHUD.GetAllPlayersInfo();
 
@@ -246,10 +273,12 @@ int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbu
 			rgDeathNoticeList[i].iTeamKill = TRUE;
 	}
 
-	// Find the sprite in the list
+	// Find the sprite in the list. Sprite index 0 is reserved for "empty slot"
+	// in rgDeathNoticeList, so any missing/zero sprite becomes -1 (skull or
+	// text-only fallback in Draw).
 	int spr = gHUD.GetSpriteIndex( killedwith );
 
-	rgDeathNoticeList[i].iId = spr;
+	rgDeathNoticeList[i].iId = ( spr > 0 ) ? spr : -1;
 
 	DEATHNOTICE_DISPLAY_TIME = CVAR_GET_FLOAT( "hud_deathnotice_time" );
 	rgDeathNoticeList[i].flDisplayTime = gHUD.m_flTime + DEATHNOTICE_DISPLAY_TIME;

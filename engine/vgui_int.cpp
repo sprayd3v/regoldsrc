@@ -2,14 +2,19 @@
 #include "vgui_EngineSurface.h"
 #include "vgui_int.h"
 
+extern void Xash3D_ServerSupp_Init( void );
+extern void Xash3D_ServerSupp_Shutdown( void );
+
 void VGui_Startup()
 {
 	VGuiWrap_Startup();
 	VGuiWrap2_Startup();
+	Xash3D_ServerSupp_Init();
 }
 
 void VGui_Shutdown()
 {
+	Xash3D_ServerSupp_Shutdown();
 	VGuiWrap_Shutdown();
 	VGuiWrap2_Shutdown();
 	EngineSurface::freeEngineSurface();

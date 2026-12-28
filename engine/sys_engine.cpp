@@ -6,6 +6,7 @@
 #include "IEngine.h"
 #include "IGame.h"
 
+#include "../common/android_support.h"
 #include "cd.h"
 
 class CEngine final : public IEngine
@@ -63,10 +64,12 @@ bool CEngine::Load( bool dedicated, char* basedir, char* cmdline )
 	SetState( DLL_ACTIVE );
 
 	bool bInitialized = Sys_InitGame( cmdline, basedir, game->GetMainWindow(), dedicated );
+	Android_Log( 4, "STAGE 12f Sys_InitGame returned %d", (int)bInitialized );
 
 	if( bInitialized )
 	{
 		ForceReloadProfile();
+		Android_Log( 4, "STAGE 12g ForceReloadProfile done" );
 	}
 
 	return bInitialized;

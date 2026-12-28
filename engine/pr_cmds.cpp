@@ -894,15 +894,6 @@ edict_t* CreateNamedEntity(string_t className)
 	if (!className)
 		Sys_Error("Spawned a NULL entity!");
 
-#ifdef __ANDROID__
-	// GetEntityInit -> Sys_GetProcAddress faults while validating this symbol.
-	// Log the raw offset and the computed address before the dereference.
-	Android_Log(4, "CREATE_NAMED className=0x%llx ptr=%p base=%p",
-		static_cast<unsigned long long>(className),
-		static_cast<void*>(const_cast<char*>(&pr_strings[className])),
-		static_cast<void*>(pr_strings));
-#endif
-
 	pedict = ED_Alloc();
 	pedict->v.classname = className;
 
@@ -1344,13 +1335,6 @@ void EV_SV_Playback(int flags, int clientindex, unsigned short eventindex, float
 int PF_precache_model_I(char* s)
 {
 	int iOptional = 0;
-#ifdef __ANDROID__
-	// The observed SIGSEGV happens on the first byte dereference of s. Log the
-	// raw pointer before any read so a bogus string_t/STRING() conversion can
-	// be identified without a debugger.
-	Android_Log(4, "PRECACHE_MODEL ptr=%p pStringBase=%p",
-		static_cast<void*>(s), static_cast<void*>(const_cast<char*>(gGlobalVariables.pStringBase)));
-#endif
 	if (!s)
 		Host_Error(__FUNCTION__ ": NULL pointer");
 

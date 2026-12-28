@@ -424,7 +424,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         setContentView(mLayout);
 
-        setWindowStyle(false);
+        // Fullscreen/immersive mode is enforced by EngineActivity (edge-to-edge
+        // including display cutout). Calling setWindowStyle(false) here posted an
+        // async message that turned the system bars back on and cropped the game.
 
         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(this);
 

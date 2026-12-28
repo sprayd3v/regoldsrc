@@ -344,7 +344,9 @@ void CTaskbar::OnOpenQuitConfirmationDialog()
 
 void CTaskbar::OnOpenServerBrowser()
 {
-	g_VModuleLoader.ActivateModule( "Servers" );
+	// Open the built-in Xash3D server browser (engine side, no Steam/platform
+	// module required). It shows only Xash3D protocol-49 servers for now.
+	engine->pfnClientCmd( "xash_serverbrowser\n" );
 }
 
 void CTaskbar::OnOpenChangeGameDialog()
@@ -544,7 +546,7 @@ void CTaskbar::OnCommand( const char* command )
 	}
 	else if( !stricmp( command, "OpenServerBrowser" ) )
 	{
-		g_VModuleLoader.ActivateModule( "Servers" );
+		engine->pfnClientCmd( "xash_serverbrowser\n" );
 	}
 	else if( !stricmp( command, "OpenLoadDemoDialog" ) )
 	{

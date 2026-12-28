@@ -771,6 +771,106 @@ void DrawGLWaterPolyLightmap( glpoly_t* p )
 	qglEnd();
 }
 
+//=============================================================================
+// Batched world polygon renderer (single-texture / GLES1 path)
+//
+// With multitexture disabled every world surface costs two draw calls (texture
+// pass + lightmap pass). Consecutive polygons that share the bound texture are
+// accumulated here as triangle fans and submitted with a single glDrawArrays
+// call. Pending geometry is flushed whenever the texture or GL state changes.
+//=============================================================================
+static struct
+{
+	int    vcount;
+	int    capacity;
+	float* verts; // interleaved x,y,z,s,t
+} s_polyBatch;
+
+static bool R_PolyBatchAvailable( void )
+{
+	return qglVertexPointer && qglTexCoordPointer && qglDrawArrays &&
+		qglEnableClientState && qglDisableClientState;
+}
+
+void R_FlushPolyBatch( void )
+{
+	if( s_polyBatch.vcount > 0 && s_polyBatch.verts )
+	{
+		qglEnableClientState( GL_VERTEX_ARRAY );
+		qglVertexPointer( 3, GL_FLOAT, 5 * sizeof( float ), s_polyBatch.verts );
+		qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+		qglTexCoordPointer( 2, GL_FLOAT, 5 * sizeof( float ), s_polyBatch.verts + 3 );
+		qglDisableClientState( GL_COLOR_ARRAY );
+		qglDisableClientState( GL_NORMAL_ARRAY );
+		qglDrawArrays( GL_TRIANGLES, 0, s_polyBatch.vcount );
+#ifndef __ANDROID__
+		// Desktop GL must not keep client arrays enabled across glBegin/glEnd.
+		qglDisableClientState( GL_VERTEX_ARRAY );
+		qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
+#endif
+	}
+
+	s_polyBatch.vcount = 0;
+}
+
+static bool R_PolyBatchReserve( int extraVerts )
+{
+	const int need = s_polyBatch.vcount + extraVerts;
+	if( need <= s_polyBatch.capacity )
+		return true;
+
+	int cap = s_polyBatch.capacity ? s_polyBatch.capacity : 4096;
+	while( cap < need )
+		cap *= 2;
+
+	float* verts = (float*)Mem_Realloc( s_polyBatch.verts, (size_t)cap * 5 * sizeof( float ) );
+	if( !verts )
+		return false;
+
+	s_polyBatch.verts = verts;
+	s_polyBatch.capacity = cap;
+	return true;
+}
+
+static inline void R_PolyBatchPush( float x, float y, float z, float u, float v )
+{
+	float* out = s_polyBatch.verts + s_polyBatch.vcount * 5;
+	out[0] = x;
+	out[1] = y;
+	out[2] = z;
+	out[3] = u;
+	out[4] = v;
+	s_polyBatch.vcount++;
+}
+
+// Appends one convex polygon as a triangle fan. useLightmap selects the
+// lightmap texture coordinates (v[5],v[6]) instead of the base (v[3],v[4]).
+static bool R_PolyBatchAppend( glpoly_t* p, bool useLightmap )
+{
+	if( !p || p->numverts < 3 )
+		return true;
+
+	const int need = ( p->numverts - 2 ) * 3;
+	if( !R_PolyBatchReserve( need ) )
+	{
+		R_FlushPolyBatch();
+		if( !R_PolyBatchReserve( need ) )
+			return false;
+	}
+
+	float (*v)[VERTEXSIZE] = p->verts;
+	const int ti = useLightmap ? 5 : 3;
+
+	for( int i = 1; i + 1 < p->numverts; i++ )
+	{
+		R_PolyBatchPush( v[0][0], v[0][1], v[0][2], v[0][ti], v[0][ti + 1] );
+		R_PolyBatchPush( v[i][0], v[i][1], v[i][2], v[i][ti], v[i][ti + 1] );
+		R_PolyBatchPush( v[i + 1][0], v[i + 1][1], v[i + 1][2], v[i + 1][ti], v[i + 1][ti + 1] );
+	}
+
+	return true;
+}
+
 /*
 ================
 DrawGLPoly
@@ -780,6 +880,13 @@ void DrawGLPoly( glpoly_t* p )
 {
 	int		i;
 	float* v;
+
+	if( R_PolyBatchAvailable() && currententity && currententity->curstate.rendermode == kRenderNormal &&
+		gl_wireframe.value == 0.0 )
+	{
+		if( R_PolyBatchAppend( p, false ) )
+			return;
+	}
 
 	qglBegin(GL_POLYGON);
 
@@ -901,6 +1008,10 @@ void R_BlendLightmaps( void )
 	float tempVert[3];
 	float* vertex = NULL;
 
+	// Flush anything still pending from the base texture pass before the
+	// blend state / depth mask changes below.
+	R_FlushPolyBatch();
+
 	if (filterMode)
 		return;
 
@@ -958,12 +1069,14 @@ void R_BlendLightmaps( void )
 		{
 			if (p->flags & SURF_UNDERWATER)
 			{
+				R_FlushPolyBatch();
 				DrawGLWaterPolyLightmap(p);
 				continue;
 			}
 
 			if (p->flags & SURF_DRAWTURB)
 			{
+				R_FlushPolyBatch();
 				for (p2 = p; p2; p2 = p2->next)
 				{
 					vertex = (float*)p2->verts;
@@ -988,6 +1101,10 @@ void R_BlendLightmaps( void )
 				continue;
 			}
 
+			// Batch every plain polygon of this lightmap page into one draw.
+			if (R_PolyBatchAvailable() && R_PolyBatchAppend(p, true))
+				continue;
+
 			qglBegin(GL_POLYGON);
 			v = p->verts;
 
@@ -999,6 +1116,8 @@ void R_BlendLightmaps( void )
 
 			qglEnd();
 		}
+
+		R_FlushPolyBatch();
 	}
 
 	qglDisable(GL_BLEND);
@@ -1036,22 +1155,26 @@ void R_RenderBrushPoly( msurface_t* fa )
 
 	if (fa->flags & SURF_DRAWTURB)
 	{
+		R_FlushPolyBatch();
 		EmitWaterPolys(fa, 0);
 		return;
 	}
 
 	if (fa->flags & SURF_UNDERWATER)
 	{
+		R_FlushPolyBatch();
 		DrawGLWaterPoly(fa->polys);
 	}
 	else if (currententity->curstate.rendermode == kRenderTransColor)
 	{
+		R_FlushPolyBatch();
 		qglDisable(GL_TEXTURE_2D);
 		DrawGLSolidPoly(fa->polys);
 		qglEnable(GL_TEXTURE_2D);
 	}
 	else if (fa->flags & SURF_DRAWTILED)
 	{
+		R_FlushPolyBatch();
 		DrawGLPolyScroll(fa, currententity);
 	}
 	else
@@ -1187,6 +1310,8 @@ void DrawTextureChains( void )
 
 			for (; s; s = s->texturechain)
 				R_RenderBrushPoly(s);
+
+			R_FlushPolyBatch();
 		}
 
 		t->texturechain = NULL;
@@ -1198,6 +1323,8 @@ void DrawTextureChains( void )
 			continue;
 		}
 	}
+
+	R_FlushPolyBatch();
 }
 
 /*
@@ -1319,6 +1446,8 @@ void R_DrawBrushModel( cl_entity_t* e )
 		}
 	}
 
+	R_FlushPolyBatch();
+
 	qglPushMatrix();
 
 	R_RotateForEntity(e->origin, e);
@@ -1341,6 +1470,7 @@ void R_DrawBrushModel( cl_entity_t* e )
 			{
 				if (psurf->flags & SURF_DRAWTURB)
 				{
+					R_FlushPolyBatch();
 					R_SetRenderMode(e);
 					R_DrawSequentialPoly(psurf, 1);
 				}
@@ -1351,11 +1481,14 @@ void R_DrawBrushModel( cl_entity_t* e )
 			}
 			else
 			{
+				R_FlushPolyBatch();
 				R_SetRenderMode(e);
 				R_DrawSequentialPoly(psurf, 0);
 			}
 		}
 	}
+
+	R_FlushPolyBatch();
 
 	if (currententity->curstate.rendermode != kRenderNormal)
 	{
@@ -1542,6 +1675,8 @@ void R_DrawWorld( void )
 {
 	cl_entity_t	ent;
 
+	R_FlushPolyBatch();
+
 	Q_memset(&ent, 0, sizeof(ent));
 
 	currententity = &ent;
@@ -1580,12 +1715,21 @@ void R_DrawWorld( void )
 				break;
 		}
 	}
+	else
+	{
+		// Single-texture path (GLES1): the previous frame may have ended in a
+		// different texture environment (e.g. GL_ALPHA/GL_REPLACE from HUD or
+		// sprites). Explicitly restore MODULATE with the white current color
+		// set above so the base world pass is independent of prior 2D state.
+		qglTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	}
 
 	gDecalSurfCount = 0;
 	R_RecursiveWorldNode(cl.worldmodel->nodes);
 	gDecalSurfCount = 0;
 
 	DrawTextureChains();
+	R_FlushPolyBatch();
 	S_ExtraUpdate();
 
 	if (!CL_IsDevOverviewMode())
@@ -1848,6 +1992,7 @@ with all the surfaces from all brush models
 void GL_BuildLightmaps( void )
 {
 	int		i, j;
+	int		skippedModels = 0;
 	model_t* m;
 
 	Android_Log( 4, "STAGE 27 GL_BuildLightmaps begin" );
@@ -1884,8 +2029,10 @@ void GL_BuildLightmaps( void )
 		if( !m || !m->vertexes || !m->surfaces || m->numsurfaces <= 0 ||
 			m->numsurfaces > 1000000 )
 		{
-			Android_Log( 6, "STAGE 27 GL_BuildLightmaps: skipping incomplete model %d ('%s')",
-				i, m ? m->name : "(null)" );
+			// Studio/sprite models have no BSP surfaces; only brush models
+			// (world + '*N' submodels sharing the world surface array) need
+			// lightmaps and glpoly display lists.
+			skippedModels++;
 			continue;
 		}
 
@@ -1925,7 +2072,7 @@ void GL_BuildLightmaps( void )
 	if (!gl_texsort)
 		GL_SelectTexture(TEXTURE0_SGIS);
 
-	Android_Log( 4, "STAGE 27 GL_BuildLightmaps end" );
+	Android_Log( 4, "STAGE 27 GL_BuildLightmaps end (non-brush models skipped=%d)", skippedModels );
 }
 
 //-----------------------------------------------------------------------------

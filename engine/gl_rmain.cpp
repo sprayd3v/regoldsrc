@@ -584,14 +584,26 @@ static int      s_mdlColorBufSize = 0;
 
 static bool R_MdlVBOAvailable( void )
 {
+#ifdef __ANDROID__
+	// GLES1 has no core buffer objects. Some drivers export generic
+	// glGenBuffers/glBindBuffer symbols from the GLES2 entry points, but the
+	// GLES1 context rejects them (or the index offsets only work with a real
+	// VBO extension). Use the immediate-mode model path, which the GLES1
+	// compatibility layer converts to client vertex arrays.
+	return false;
+#else
 	return gl_mdl_vbo.value != 0.0f && qglGenBuffersM && qglBindBufferM && qglBufferDataM && qglDeleteBuffersM;
+#endif
 }
+
+static void R_MdlClientCacheReset( void );
 
 void R_MdlVBOInvalidate( void )
 {
 	// Context was (re)created: GL object names are gone, just drop the cache.
 	s_mdlvboCount = 0;
 	memset( s_mdlvbo, 0, sizeof( s_mdlvbo ) );
+	R_MdlClientCacheReset();
 }
 
 void R_MdlVBOFlush( void )
@@ -832,6 +844,273 @@ static void R_MdlVBODraw( mdlvbo_t* e, int poseenum )
 	qglDisableClientState( GL_VERTEX_ARRAY );
 }
 
+//======================================================================
+// Client-array alias model renderer (GLES1 / no-VBO path)
+//
+// The classic immediate path issued one glBegin/glEnd (and on GLES one
+// glDrawArrays call) per triangle strip for every model, every frame. Here
+// each (model, pose) is expanded once into a static triangle vertex list in
+// RAM (positions, texcoords, lightnormal indices) and drawn with exactly one
+// glDrawArrays call. Only the per-vertex lighting colors are rebuilt per draw.
+//======================================================================
+
+#define MDL_CLIENT_CACHE 128
+
+typedef struct mdlclient_s
+{
+	model_t*    model;
+	aliashdr_t* hdr;
+	int         pose;
+	int         numverts;
+	float*      pos;    // numverts * 3
+	float*      tex;    // numverts * 2
+	unsigned char* light; // numverts lightnormalindex values
+} mdlclient_t;
+
+static mdlclient_t s_mdlclient[MDL_CLIENT_CACHE];
+static int      s_mdlclientCount = 0;
+static float*   s_mdlClientColorBuf = NULL;
+static int      s_mdlClientColorBufSize = 0;
+static float*   s_mdlClientSrcTex = NULL;
+static int      s_mdlClientSrcTexCapacity = 0;
+
+static void R_MdlClientCacheReset( void )
+{
+	for( int i = 0; i < s_mdlclientCount; i++ )
+	{
+		if( s_mdlclient[i].pos ) Mem_Free( s_mdlclient[i].pos );
+		if( s_mdlclient[i].tex ) Mem_Free( s_mdlclient[i].tex );
+		if( s_mdlclient[i].light ) Mem_Free( s_mdlclient[i].light );
+	}
+	s_mdlclientCount = 0;
+	memset( s_mdlclient, 0, sizeof( s_mdlclient ) );
+}
+
+static bool R_MdlClientEnsureScratch( int poseverts )
+{
+	if( poseverts <= s_mdlClientSrcTexCapacity )
+		return true;
+
+	int cap = s_mdlClientSrcTexCapacity ? s_mdlClientSrcTexCapacity : 2048;
+	while( cap < poseverts )
+		cap *= 2;
+
+	float* buf = (float*)Mem_Realloc( s_mdlClientSrcTex, (size_t)cap * 2 * sizeof( float ) );
+	if( !buf )
+		return false;
+
+	s_mdlClientSrcTex = buf;
+	s_mdlClientSrcTexCapacity = cap;
+	return true;
+}
+
+static mdlclient_t* R_MdlClientGet( model_t* model, aliashdr_t* hdr, int pose )
+{
+	for( int i = 0; i < s_mdlclientCount; i++ )
+	{
+		mdlclient_t* e = &s_mdlclient[i];
+		if( e->model == model && e->hdr == hdr && e->pose == pose )
+			return e;
+	}
+
+	if( s_mdlclientCount >= MDL_CLIENT_CACHE )
+		R_MdlClientCacheReset();
+
+	const int poseverts = hdr->poseverts;
+	if( poseverts <= 0 || pose >= hdr->numposes )
+		return NULL;
+
+	trivertx_t* verts = (trivertx_t*)( (byte*)hdr + hdr->posedata ) + pose * poseverts;
+	int* order = (int*)( (byte*)hdr + hdr->commands );
+
+	// Count output triangles and the total number of source vertices.
+	int numindices = 0;
+	int srcCount = 0;
+	for( int* o = order;; )
+	{
+		int c = *o++;
+		if( !c )
+			break;
+		if( c < 0 ) c = -c;
+		if( c >= 3 ) numindices += ( c - 2 ) * 3;
+		srcCount += c;
+		o += c * 2;
+	}
+
+	if( numindices == 0 || srcCount > poseverts )
+		return NULL;
+
+	if( !R_MdlClientEnsureScratch( poseverts ) )
+		return NULL;
+
+	// First pass: collect the texture coordinate of each source vertex.
+	{
+		int* o = order;
+		int v = 0;
+		for( ;; )
+		{
+			int c = *o++;
+			if( !c )
+				break;
+			if( c < 0 ) c = -c;
+			for( int k = 0; k < c; k++ )
+			{
+				s_mdlClientSrcTex[v * 2 + 0] = ( (float*)o )[0];
+				s_mdlClientSrcTex[v * 2 + 1] = ( (float*)o )[1];
+				o += 2;
+				v++;
+			}
+		}
+	}
+
+	mdlclient_t* e = &s_mdlclient[s_mdlclientCount];
+	memset( e, 0, sizeof( *e ) );
+	e->numverts = numindices;
+	e->pos = (float*)Mem_Malloc( (size_t)numindices * 3 * sizeof( float ) );
+	e->tex = (float*)Mem_Malloc( (size_t)numindices * 2 * sizeof( float ) );
+	e->light = (unsigned char*)Mem_Malloc( (size_t)numindices );
+
+	if( !e->pos || !e->tex || !e->light )
+	{
+		if( e->pos ) Mem_Free( e->pos );
+		if( e->tex ) Mem_Free( e->tex );
+		if( e->light ) Mem_Free( e->light );
+		memset( e, 0, sizeof( *e ) );
+		return NULL;
+	}
+
+	auto EmitVertex = [&]( int out, int vi )
+	{
+		float* p = e->pos + out * 3;
+		p[0] = (float)verts[vi].v[0];
+		p[1] = (float)verts[vi].v[1];
+		p[2] = (float)verts[vi].v[2];
+
+		float* tt = e->tex + out * 2;
+		tt[0] = s_mdlClientSrcTex[vi * 2 + 0];
+		tt[1] = s_mdlClientSrcTex[vi * 2 + 1];
+
+		e->light[out] = verts[vi].lightnormalindex;
+	};
+
+	// Second pass: expand strips/fans into independent triangles.
+	{
+		int* o = order;
+		int v = 0;
+		int out = 0;
+
+		for( ;; )
+		{
+			int c = *o++;
+			if( !c )
+				break;
+
+			const bool fan = c < 0;
+			if( fan ) c = -c;
+
+			const int base = v;
+			o += c * 2;
+			v += c;
+
+			if( c < 3 )
+				continue;
+
+			if( fan )
+			{
+				for( int k = 1; k + 1 < c; k++ )
+				{
+					EmitVertex( out++, base );
+					EmitVertex( out++, base + k );
+					EmitVertex( out++, base + k + 1 );
+				}
+			}
+			else
+			{
+				for( int k = 0; k + 2 < c; k++ )
+				{
+					if( k & 1 )
+					{
+						EmitVertex( out++, base + k + 1 );
+						EmitVertex( out++, base + k );
+						EmitVertex( out++, base + k + 2 );
+					}
+					else
+					{
+						EmitVertex( out++, base + k );
+						EmitVertex( out++, base + k + 1 );
+						EmitVertex( out++, base + k + 2 );
+					}
+				}
+			}
+		}
+	}
+
+	e->model = model;
+	e->hdr = hdr;
+	e->pose = pose;
+	s_mdlclientCount++;
+
+	return e;
+}
+
+static bool R_MdlClientDraw( model_t* model, aliashdr_t* hdr, int pose )
+{
+	if( !qglVertexPointer || !qglTexCoordPointer || !qglColorPointer ||
+		!qglEnableClientState || !qglDisableClientState || !qglDrawArrays )
+		return false;
+
+	mdlclient_t* e = R_MdlClientGet( model, hdr, pose );
+	if( !e )
+		return false;
+
+	const int n = e->numverts;
+
+	if( s_mdlClientColorBufSize < n * 4 )
+	{
+		if( s_mdlClientColorBuf ) Mem_Free( s_mdlClientColorBuf );
+		s_mdlClientColorBufSize = n * 4 + 1024;
+		s_mdlClientColorBuf = (float*)Mem_Malloc( (size_t)s_mdlClientColorBufSize * sizeof( float ) );
+		if( !s_mdlClientColorBuf )
+			return false;
+	}
+
+	// shadedots[] only depends on the lightnormal index (256 entries), so
+	// evaluate the table once per draw and just look it up per vertex.
+	float lightTable[256];
+	for( int i = 0; i < 256; i++ )
+		lightTable[i] = shadedots[i] * shadelight;
+
+	float* col = s_mdlClientColorBuf;
+	for( int k = 0; k < n; k++ )
+	{
+		const float l = lightTable[e->light[k]];
+		col[k * 4 + 0] = l;
+		col[k * 4 + 1] = l;
+		col[k * 4 + 2] = l;
+		col[k * 4 + 3] = 1.0f;
+	}
+
+	qglEnableClientState( GL_VERTEX_ARRAY );
+	qglVertexPointer( 3, GL_FLOAT, 0, e->pos );
+	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+	qglTexCoordPointer( 2, GL_FLOAT, 0, e->tex );
+	qglEnableClientState( GL_COLOR_ARRAY );
+	qglColorPointer( 4, GL_FLOAT, 0, col );
+	qglDisableClientState( GL_NORMAL_ARRAY );
+
+	qglDrawArrays( GL_TRIANGLES, 0, n );
+
+#ifndef __ANDROID__
+	// Desktop GL must not keep client arrays enabled across glBegin/glEnd.
+	// On GLES1 the immediate-mode layer expects them to stay enabled.
+	qglDisableClientState( GL_VERTEX_ARRAY );
+	qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
+	qglDisableClientState( GL_COLOR_ARRAY );
+#endif
+
+	return true;
+}
+
 /*
 =================
 R_SetupAliasFrame
@@ -868,6 +1147,12 @@ void R_SetupAliasFrame( int frame, aliashdr_t* paliashdr )
 			R_MdlVBODraw( e, pose );
 			return;
 		}
+	}
+
+	if ( currententity->model && R_MdlClientDraw( currententity->model, paliashdr, pose ) )
+	{
+		lastposenum = pose;
+		return;
 	}
 
 	GL_DrawAliasFrame(paliashdr, pose);
@@ -1648,8 +1933,24 @@ void R_SetupGL( void )
 				16000.0 - gDevOverview.z_min, 16000.0 - gDevOverview.z_max);
 		}
 		else
+		{
+			// movevars.zmax arrives from the server via svc_newmovevars. If a
+			// frame renders before that message (or the value is corrupt), a
+			// far plane <= near plane makes glFrustum fail and leaves the
+			// projection at identity, hiding the entire 3D scene. Fall back to
+			// the engine default of 4096 in that case.
+			if( !( movevars.zmax > 8.0f ) || movevars.zmax > 65536.0f )
+			{
+				movevars.zmax = 4096.0f;
+				if( gl_zmax.value > 8.0f && gl_zmax.value <= 65536.0f )
+					movevars.zmax = gl_zmax.value;
+			}
 			MYgluPerspective(yfov, screenaspect, 4.0, movevars.zmax);
+		}
 	}
+
+	if( qglFrontFace )
+		qglFrontFace(GL_CCW);
 
 	if (mirror)
 	{
@@ -1688,6 +1989,9 @@ void R_SetupGL( void )
 	qglDisable(GL_BLEND);
 	qglDisable(GL_ALPHA_TEST);
 	qglEnable(GL_DEPTH_TEST);
+	qglDepthMask(GL_TRUE);
+	qglDisable(GL_SCISSOR_TEST);
+	qglEnable(GL_TEXTURE_2D);
 
 	if (gl_flipmatrix.value)
 	{
@@ -1734,8 +2038,17 @@ void R_Clear( void )
 	// to draw (missing assets, GLES1 incompatibility, failed map load) the
 	// old path cleared only depth, leaving an untouched/black color buffer.
 	// Sky and world geometry still overwrite these pixels where they draw.
+	//
+	// glClear is affected by the scissor box, color mask and depth mask. 2D
+	// overlays (menu/VGUI) can leave one of these in a restricted state, which
+	// used to prevent the depth buffer from being cleared and rejected the
+	// entire 3D scene on the following frame.
+	qglDisable(GL_SCISSOR_TEST);
+	if( qglColorMask ) qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	qglDepthMask(GL_TRUE);
 	qglClearColor(0.07f, 0.13f, 0.23f, 1.0f);
 	qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	qglClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	gldepthmin = 0;
 	gldepthmax = 1;
 	qglDepthFunc(GL_LEQUAL);

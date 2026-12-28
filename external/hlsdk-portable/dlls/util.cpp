@@ -1723,13 +1723,11 @@ void CSaveRestoreBuffer::BufferRewind( int size )
 	m_pdata->size -= size;
 }
 
-#if !XASH_WIN32 && !__WATCOMC__
 static unsigned hl_rotr( unsigned val, int shift )
 {
 	// Any modern compiler will generate one single ror instruction for x86, arm and mips here.
 	return ( val >> shift ) | ( val << ( 32 - shift ));
 }
-#endif
 
 unsigned int CSaveRestoreBuffer::HashString( const char *pszToken )
 {

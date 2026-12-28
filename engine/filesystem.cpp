@@ -313,7 +313,8 @@ bool FileSystem_SetGameDirectory( const char *pDefaultDir, const char *pGameDir 
 	if( !g_bIsDedicatedServer && !IsGameSubscribed( pGameDir ) )
 		return false;
 
-	SteamAPI_SetBreakpadAppID( GetGameAppID() );
+	if( SteamApps() )
+		SteamAPI_SetBreakpadAppID( GetGameAppID() );
 
 	const bool bLanguage = language[ 0 ] && stricmp( language, "english" ) != 0;
 

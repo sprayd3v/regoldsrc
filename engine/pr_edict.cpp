@@ -250,6 +250,7 @@ void ED_LoadFromFile(char* data)
 	edict_t* ent;
 	int inhibit;
 
+	Android_Log( 4, "STAGE 21g ED_LoadFromFile begin data=%p", static_cast<void*>( data ) );
 	gGlobalVariables.time = (float)sv.time;
 
 	ent = NULL;
@@ -306,6 +307,7 @@ void ED_LoadFromFile(char* data)
 		}
 	}
 	Con_DPrintf(const_cast<char*>("%i entities inhibited\n"), inhibit);
+	Android_Log( 4, "STAGE 21h ED_LoadFromFile done num_edicts=%d inhibited=%d", sv.num_edicts, inhibit );
 }
 
 void PR_Init(void)

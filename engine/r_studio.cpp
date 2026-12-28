@@ -2969,6 +2969,45 @@ void R_LightLambert(float(*light)[4], float* normal, int* lambert)
 }
 
 #if defined(GLQUAKE)
+#if defined(GLQUAKE)
+// Batched studio model vertex storage (see R_GLStudioDrawPoints).
+struct studio_batch_vert_t
+{
+	float x, y, z;
+	float u, v;
+	float r, g, b, a;
+};
+
+static float* s_studioBatchPos = NULL;
+static float* s_studioBatchTex = NULL;
+static float* s_studioBatchCol = NULL;
+static int s_studioBatchCapacity = 0;
+
+static bool R_StudioBatchReserve( int verts )
+{
+	if( verts <= s_studioBatchCapacity )
+		return true;
+
+	int cap = s_studioBatchCapacity ? s_studioBatchCapacity : 2048;
+	while( cap < verts )
+		cap *= 2;
+
+	float* pos = (float*)Mem_Realloc( s_studioBatchPos, (size_t)cap * 3 * sizeof( float ) );
+	if( !pos ) return false;
+	s_studioBatchPos = pos;
+
+	float* tex = (float*)Mem_Realloc( s_studioBatchTex, (size_t)cap * 2 * sizeof( float ) );
+	if( !tex ) return false;
+	s_studioBatchTex = tex;
+
+	float* col = (float*)Mem_Realloc( s_studioBatchCol, (size_t)cap * 4 * sizeof( float ) );
+	if( !col ) return false;
+	s_studioBatchCol = col;
+
+	s_studioBatchCapacity = cap;
+	return true;
+}
+#endif
 void R_GLStudioDrawPoints(void)
 {
 	byte *pvertbone, *pnormbone;
@@ -3023,8 +3062,12 @@ void R_GLStudioDrawPoints(void)
 		}
 	}
 
-	for (i = 0; i < psubmodel->numverts; i++)
-		R_LightStrength(pvertbone[i], pstudioverts[i], lightpos[i]);
+	// Per-vertex light vectors are only consumed when dynamic lights exist.
+	if (numlights)
+	{
+		for (i = 0; i < psubmodel->numverts; i++)
+			R_LightStrength(pvertbone[i], pstudioverts[i], lightpos[i]);
+	}
 
 	lv = pvlightvalues;
 	pstudionorms = (vec3_t*)((byte*)pstudiohdr + psubmodel->normindex);
@@ -3072,13 +3115,22 @@ void R_GLStudioDrawPoints(void)
 
 	pstudionorms = (vec3_t*)((byte*)pstudiohdr + psubmodel->normindex);
 
-	for (i = 0; i < psubmodel->nummesh; i++)
+	const bool batchDrawAvailable = qglVertexPointer && qglTexCoordPointer && qglColorPointer &&
+		qglEnableClientState && qglDisableClientState && qglDrawArrays;
+
+	// Consecutive meshes that reference the same skin share texture, flags and
+	// GL state, so they are merged into a single batched draw call.
+	for (int mi = 0; mi < psubmodel->nummesh; )
 	{
-		c_alias_polys += pmesh[i].numtris;
+		const int skinIndex = pskinref[pmesh[mi].skinref];
+		int mj = mi + 1;
+		while (mj < psubmodel->nummesh && pskinref[pmesh[mj].skinref] == skinIndex)
+			mj++;
 
-		ptricmds = (short*)((byte*)pstudiohdr + pmesh[i].triindex);
+		for (int k = mi; k < mj; k++)
+			c_alias_polys += pmesh[k].numtris;
 
-		flags = g_ForcedFaceFlags | ptexture[pskinref[pmesh[i].skinref]].flags;
+		flags = g_ForcedFaceFlags | ptexture[skinIndex].flags;
 
 		if (r_fullbright.value >= 2)
 			flags &= ~(STUDIO_NF_FLATSHADE | STUDIO_NF_CHROME);
@@ -3106,110 +3158,342 @@ void R_GLStudioDrawPoints(void)
 		}
 		else
 		{
-			s = 1.0f / (float)ptexture[pskinref[pmesh[i].skinref]].width;
-			t = 1.0f / (float)ptexture[pskinref[pmesh[i].skinref]].height;
+			s = 1.0f / (float)ptexture[skinIndex].width;
+			t = 1.0f / (float)ptexture[skinIndex].height;
 
-			R_StudioSetupSkin(ptexturehdr, pskinref[pmesh[i].skinref]);
+			R_StudioSetupSkin(ptexturehdr, skinIndex);
 		}
 
-		if (flags & STUDIO_NF_CHROME)
+		const bool forcedChrome = (flags & STUDIO_NF_CHROME) && (g_ForcedFaceFlags & STUDIO_NF_CHROME);
+		const bool chromeTex = (flags & STUDIO_NF_CHROME) != 0;
+
+		if (chromeTex)
 		{
 			s *= 1.0f / (float)1024;
 			t *= 1.0f / (float)1024;
+		}
 
-			if (g_ForcedFaceFlags & STUDIO_NF_CHROME)
+		// Exact number of triangle vertices this group will emit, so the batch
+		// buffer can be sized once and never overflows mid-mesh.
+		int neededBatchVerts = 0;
+		for (int k = mi; k < mj; k++)
+		{
+			short* scan = (short*)((byte*)pstudiohdr + pmesh[k].triindex);
+			while (*scan != 0)
 			{
-				while ((tri = *(ptricmds++)) != 0)
+				short c = *scan++;
+				if (c < 0) c = -c;
+				if (c >= 3)
+					neededBatchVerts += (c - 2) * 3;
+				scan = (short*)(((mstudiotrivert_t*)scan) + c);
+			}
+		}
+
+		if (batchDrawAvailable && neededBatchVerts > 0 && R_StudioBatchReserve(neededBatchVerts + 16))
+		{
+			float* pos = s_studioBatchPos;
+			float* tex = s_studioBatchTex;
+			float* col = s_studioBatchCol;
+			int batchVerts = 0;
+
+			auto ComputeVertex = [&](const mstudiotrivert_t* tv, studio_batch_vert_t& outv)
+			{
+				const auxvert_t& av = pauxverts[tv->vertindex];
+				outv.x = av.fv[0];
+				outv.y = av.fv[1];
+				outv.z = av.fv[2];
+
+				if (forcedChrome)
 				{
-					if (tri < 0)
+					const int ci = g_NormalIndex[tv->vertindex];
+					outv.u = (float)chrome[ci][0] * s;
+					outv.v = (float)chrome[ci][1] * t;
+				}
+				else if (chromeTex)
+				{
+					outv.u = (float)chrome[tv->normindex][0] * s;
+					outv.v = (float)chrome[tv->normindex][1] * t;
+				}
+				else
+				{
+					outv.u = (float)tv->s * s;
+					outv.v = (float)tv->t * t;
+				}
+
+				if (forcedChrome)
+				{
+					outv.r = outv.g = outv.b = 1.0f;
+					outv.a = 1.0f;
+				}
+				else
+				{
+					float* lvcur = pvlightvalues[tv->normindex];
+					if (!numlights)
 					{
-						tri = -tri;
-						qglBegin(GL_TRIANGLE_FAN);
+						// No dynamic lights: R_LightLambert just copies the
+						// precomputed per-normal light value.
+						fl[0] = lvcur[0];
+						fl[1] = lvcur[1];
+						fl[2] = lvcur[2];
+					}
+					else if (iFlippedVModel == 1)
+					{
+						vec3_t vNormal;
+						vNormal[0] = pstudionorms[tv->normindex][0];
+						vNormal[1] = -pstudionorms[tv->normindex][1];
+						vNormal[2] = pstudionorms[tv->normindex][2];
+
+						R_LightLambert(lightpos[tv->vertindex], vNormal, lvcur, fl);
 					}
 					else
 					{
-						qglBegin(GL_TRIANGLE_STRIP);
+						R_LightLambert(lightpos[tv->vertindex], pstudionorms[tv->normindex], lvcur, fl);
 					}
 
-					for (j = 0; j < tri; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
+					outv.r = fl[0];
+					outv.g = fl[1];
+					outv.b = fl[2];
+					outv.a = r_blend;
+				}
+			};
+
+			auto EmitVertex = [&](const studio_batch_vert_t& bv)
+			{
+				float* p = pos + batchVerts * 3;
+				p[0] = bv.x;
+				p[1] = bv.y;
+				p[2] = bv.z;
+
+				float* tt = tex + batchVerts * 2;
+				tt[0] = bv.u;
+				tt[1] = bv.v;
+
+				float* c = col + batchVerts * 4;
+				c[0] = bv.r;
+				c[1] = bv.g;
+				c[2] = bv.b;
+				c[3] = bv.a;
+
+				batchVerts++;
+			};
+
+			studio_batch_vert_t prev2, prevV, center, cur;
+
+			for (int k = mi; k < mj; k++)
+			{
+				ptricmds = (short*)((byte*)pstudiohdr + pmesh[k].triindex);
+
+				while ((tri = *(ptricmds++)) != 0)
+				{
+					const bool isFan = tri < 0;
+					if (isFan)
+						tri = -tri;
+
+					mstudiotrivert_t* tv = (mstudiotrivert_t*)ptricmds;
+					ptricmds = (short*)(tv + tri);
+
+					if (isFan)
 					{
-						qglTexCoord2f((float)chrome[g_NormalIndex[((mstudiotrivert_t*)ptricmds)->vertindex]][0] * s, (float)chrome[g_NormalIndex[((mstudiotrivert_t*)ptricmds)->vertindex]][1] * t);
-						qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
-					}
+						bool haveCenter = false, havePrev = false;
 
-					qglEnd();
+						for (j = 0; j < tri && tv->normindex < pvlightvalues_size; j++, tv++)
+						{
+							ComputeVertex(tv, cur);
+
+							if (!haveCenter)
+							{
+								center = cur;
+								haveCenter = true;
+							}
+							else if (!havePrev)
+							{
+								prevV = cur;
+								havePrev = true;
+							}
+							else
+							{
+								EmitVertex(center);
+								EmitVertex(prevV);
+								EmitVertex(cur);
+								prevV = cur;
+							}
+						}
+					}
+					else
+					{
+						bool havePrev2 = false, havePrev = false;
+						int stripIndex = 0;
+
+						for (j = 0; j < tri && tv->normindex < pvlightvalues_size; j++, tv++, stripIndex++)
+						{
+							ComputeVertex(tv, cur);
+
+							if (!havePrev)
+							{
+								prevV = cur;
+								havePrev = true;
+							}
+							else if (!havePrev2)
+							{
+								prev2 = prevV;
+								prevV = cur;
+								havePrev2 = true;
+							}
+							else
+							{
+								if (stripIndex & 1)
+								{
+									EmitVertex(prevV);
+									EmitVertex(prev2);
+									EmitVertex(cur);
+								}
+								else
+								{
+									EmitVertex(prev2);
+									EmitVertex(prevV);
+									EmitVertex(cur);
+								}
+								prev2 = prevV;
+								prevV = cur;
+							}
+						}
+					}
 				}
 			}
-			else
+
+			if (batchVerts > 0)
 			{
-				while ((tri = *(ptricmds++)) != 0)
+				// One draw call for every mesh in the group.
+				qglEnableClientState(GL_VERTEX_ARRAY);
+				qglVertexPointer(3, GL_FLOAT, 0, pos);
+				qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
+				qglTexCoordPointer(2, GL_FLOAT, 0, tex);
+
+				if (forcedChrome)
 				{
-					if (tri < 0)
-					{
-						tri = -tri;
-						qglBegin(GL_TRIANGLE_FAN);
-					}
-					else
-					{
-						qglBegin(GL_TRIANGLE_STRIP);
-					}
-
-					for (j = 0; j < tri && pvlightvalues_size > ((mstudiotrivert_t*)ptricmds)->normindex; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
-					{
-						qglTexCoord2f((float)chrome[((mstudiotrivert_t*)ptricmds)->normindex][0] * s, (float)chrome[((mstudiotrivert_t*)ptricmds)->normindex][1] * t);
-
-						R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex], pvlightvalues[((mstudiotrivert_t*)ptricmds)->normindex], fl);
-
-						qglColor4f(fl[0], fl[1], fl[2], r_blend);
-						qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
-
-					}
-
-					qglEnd();
+					// Glow-shell pass keeps the fixed color set by BuildGlowShellVerts().
+					qglDisableClientState(GL_COLOR_ARRAY);
 				}
+				else
+				{
+					qglEnableClientState(GL_COLOR_ARRAY);
+					qglColorPointer(4, GL_FLOAT, 0, col);
+				}
+
+				qglDisableClientState(GL_NORMAL_ARRAY);
+				qglDrawArrays(GL_TRIANGLES, 0, batchVerts);
+
+				// GLES1's immediate-mode layer expects client arrays to stay
+				// enabled between draws; other backends must not leak them into
+				// glBegin/glEnd. (Studio rendering sets every array it needs on
+				// the next batch anyway.)
+#ifndef __ANDROID__
+				qglDisableClientState(GL_VERTEX_ARRAY);
+				qglDisableClientState(GL_TEXTURE_COORD_ARRAY);
+				if (!forcedChrome)
+					qglDisableClientState(GL_COLOR_ARRAY);
+#endif
 			}
 		}
 		else
 		{
-			while ((tri = *(ptricmds++)) != 0)
+			for (int k = mi; k < mj; k++)
 			{
-				if (tri < 0)
+				ptricmds = (short*)((byte*)pstudiohdr + pmesh[k].triindex);
+
+				if (forcedChrome)
 				{
-					tri = -tri;
-					qglBegin(GL_TRIANGLE_FAN);
+					while ((tri = *(ptricmds++)) != 0)
+					{
+						if (tri < 0)
+						{
+							tri = -tri;
+							qglBegin(GL_TRIANGLE_FAN);
+						}
+						else
+						{
+							qglBegin(GL_TRIANGLE_STRIP);
+						}
+
+						for (j = 0; j < tri; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
+						{
+							qglTexCoord2f((float)chrome[g_NormalIndex[((mstudiotrivert_t*)ptricmds)->vertindex]][0] * s, (float)chrome[g_NormalIndex[((mstudiotrivert_t*)ptricmds)->vertindex]][1] * t);
+							qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
+						}
+
+						qglEnd();
+					}
+				}
+				else if (chromeTex)
+				{
+					while ((tri = *(ptricmds++)) != 0)
+					{
+						if (tri < 0)
+						{
+							tri = -tri;
+							qglBegin(GL_TRIANGLE_FAN);
+						}
+						else
+						{
+							qglBegin(GL_TRIANGLE_STRIP);
+						}
+
+						for (j = 0; j < tri && pvlightvalues_size > ((mstudiotrivert_t*)ptricmds)->normindex; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
+						{
+							qglTexCoord2f((float)chrome[((mstudiotrivert_t*)ptricmds)->normindex][0] * s, (float)chrome[((mstudiotrivert_t*)ptricmds)->normindex][1] * t);
+
+							R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex], pvlightvalues[((mstudiotrivert_t*)ptricmds)->normindex], fl);
+
+							qglColor4f(fl[0], fl[1], fl[2], r_blend);
+							qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
+						}
+
+						qglEnd();
+					}
 				}
 				else
 				{
-					qglBegin(GL_TRIANGLE_STRIP);
-				}
-
-				for (j = 0; j < tri && pvlightvalues_size > ((mstudiotrivert_t*)ptricmds)->normindex; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
-				{
-					qglTexCoord2f((float)((mstudiotrivert_t*)ptricmds)->s * s, (float)((mstudiotrivert_t*)ptricmds)->t * t);
-
-					lv = &pvlightvalues[((mstudiotrivert_t*)ptricmds)->normindex];
-
-					if (iFlippedVModel == 1)
+					while ((tri = *(ptricmds++)) != 0)
 					{
-						vNormal[0] = pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][0];
-						vNormal[1] = -pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][1];
-						vNormal[2] = pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][2];
+						if (tri < 0)
+						{
+							tri = -tri;
+							qglBegin(GL_TRIANGLE_FAN);
+						}
+						else
+						{
+							qglBegin(GL_TRIANGLE_STRIP);
+						}
 
-						R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], vNormal, *lv, fl);
+						for (j = 0; j < tri && pvlightvalues_size > ((mstudiotrivert_t*)ptricmds)->normindex; j++, ptricmds = (short*)(((mstudiotrivert_t*)ptricmds) + 1))
+						{
+							qglTexCoord2f((float)((mstudiotrivert_t*)ptricmds)->s * s, (float)((mstudiotrivert_t*)ptricmds)->t * t);
 
-						qglColor4f(fl[0], fl[1], fl[2], r_blend);
-						qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
-					}
-					else
-					{
-						R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex], *lv, fl);
+							lv = &pvlightvalues[((mstudiotrivert_t*)ptricmds)->normindex];
 
-						qglColor4f(fl[0], fl[1], fl[2], r_blend);
-						qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
+							if (iFlippedVModel == 1)
+							{
+								vNormal[0] = pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][0];
+								vNormal[1] = -pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][1];
+								vNormal[2] = pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex][2];
+
+								R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], vNormal, *lv, fl);
+
+								qglColor4f(fl[0], fl[1], fl[2], r_blend);
+								qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
+							}
+							else
+							{
+								R_LightLambert(lightpos[((mstudiotrivert_t*)ptricmds)->vertindex], pstudionorms[((mstudiotrivert_t*)ptricmds)->normindex], *lv, fl);
+
+								qglColor4f(fl[0], fl[1], fl[2], r_blend);
+								qglVertex3f(pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[0], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[1], pauxverts[((mstudiotrivert_t*)ptricmds)->vertindex].fv[2]);
+							}
+						}
+
+						qglEnd();
 					}
 				}
-
-				qglEnd();
 			}
 		}
 
@@ -3225,6 +3509,8 @@ void R_GLStudioDrawPoints(void)
 			qglDepthMask(1);
 			qglShadeModel(GL_FLAT);
 		}
+
+		mi = mj;
 	}
 
 	qglEnable(GL_CULL_FACE);
@@ -3537,6 +3823,8 @@ void R_StudioRenderFinal(void)
 	}
 	else
 	{
+		studioapi_GL_SetRenderMode(rendermode);
+
 		for (i = 0; i < pstudiohdr->numbodyparts; i++)
 		{
 			pbodypart = (mstudiobodyparts_t*)((byte*)pstudiohdr + pstudiohdr->bodypartindex) + i;
@@ -3548,7 +3836,6 @@ void R_StudioRenderFinal(void)
 				currententity->trivial_accept = 0;
 			}
 
-			studioapi_GL_SetRenderMode(rendermode);
 			R_StudioDrawPoints();
 			studioapi_GL_StudioDrawShadow();
 		}

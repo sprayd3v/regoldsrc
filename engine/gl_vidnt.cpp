@@ -11,6 +11,13 @@
 #if defined(__ANDROID__)
 #include <GLES/gl.h>
 #include <GLES/glext.h>
+#ifndef GL_DEPTH_COMPONENT16
+#define GL_DEPTH_COMPONENT16 0x81A5
+#endif
+#ifndef GL_DEPTH_COMPONENT16_OES
+#define GL_DEPTH_COMPONENT16_OES 0x81A5
+#endif
+#include "android_support.h"
 #else
 #include <GL/glew.h>
 #endif
@@ -36,6 +43,134 @@ struct FBO_Container_t
 
 static FBO_Container_t s_MSAAFBO;
 static FBO_Container_t s_BackBufferFBO;
+
+#ifdef __ANDROID__
+// Android internal render-target scaling. The game renders into a lower
+// resolution offscreen FBO texture (POT sized for GLES1) and blits it to the
+// native full-screen EGL surface once per frame. This keeps the SurfaceView
+// itself full-screen while cutting fragment/fill work ~4x.
+int g_AndroidRenderWidth = 0;
+int g_AndroidRenderHeight = 0;
+static GLuint s_AndroidFBO = 0;
+static GLuint s_AndroidFBOTex = 0;
+static GLuint s_AndroidFBODepth = 0;
+static int s_AndroidNativeWidth = 0;
+static int s_AndroidNativeHeight = 0;
+static int s_AndroidTexWidth = 0;
+static int s_AndroidTexHeight = 0;
+static const int ANDROID_RENDER_TARGET_HEIGHT = 480;
+extern void QGL_GLES1_ResetStateCache( void );
+
+static int Android_NextPowerOfTwo( int v )
+{
+	int p = 1;
+	while( p < v )
+		p <<= 1;
+	return p;
+}
+
+static void Android_DestroyScaledFBO( void )
+{
+	if( s_AndroidFBO && qglDeleteFramebuffersEXT )
+		qglDeleteFramebuffersEXT( 1, &s_AndroidFBO );
+	s_AndroidFBO = 0;
+	if( s_AndroidFBOTex )
+		qglDeleteTextures( 1, &s_AndroidFBOTex );
+	s_AndroidFBOTex = 0;
+	if( s_AndroidFBODepth && qglDeleteRenderbuffersEXT )
+		qglDeleteRenderbuffersEXT( 1, &s_AndroidFBODepth );
+	s_AndroidFBODepth = 0;
+	g_AndroidRenderWidth = 0;
+	g_AndroidRenderHeight = 0;
+}
+
+static void Android_CreateScaledFBO( void )
+{
+	Android_DestroyScaledFBO();
+
+	if( !qglGenFramebuffersEXT || !qglBindFramebufferEXT || !qglDeleteFramebuffersEXT ||
+		!qglCheckFramebufferStatusEXT || !qglFramebufferTexture2DEXT ||
+		!qglFramebufferRenderbufferEXT || !qglGenRenderbuffersEXT ||
+		!qglBindRenderbufferEXT || !qglRenderbufferStorageEXT || !qglDeleteRenderbuffersEXT )
+	{
+		Android_Log( 6, "GL android_scaled_fbo unavailable (no GLES FBO entry points); using native resolution" );
+		return;
+	}
+
+	int nativeW = 0, nativeH = 0;
+	SDL_GL_GetDrawableSize( (SDL_Window*)pmainwindow, &nativeW, &nativeH );
+	if( nativeW <= 0 || nativeH <= 0 )
+		SDL_GetWindowSize( (SDL_Window*)pmainwindow, &nativeW, &nativeH );
+	if( nativeW <= 0 || nativeH <= 0 )
+		return;
+
+	if( nativeH <= ANDROID_RENDER_TARGET_HEIGHT )
+	{
+		Android_Log( 4, "GL android_scaled_fbo skipped native=%dx%d", nativeW, nativeH );
+		return;
+	}
+
+	int renderH = ANDROID_RENDER_TARGET_HEIGHT;
+	int renderW = (int)( ( (long long)nativeW * renderH + nativeH / 2 ) / nativeH );
+	if( renderW < 16 ) renderW = 16;
+	if( renderW > 4096 ) renderW = 4096;
+
+	// Wide phone screens (19.5:9 / 20:9) produced a render width just over
+	// 1024, forcing a 2048-wide power-of-two FBO texture with almost half of
+	// it unused. Cap the width at 1024 and derive the height from the aspect
+	// ratio so the FBO texture stays 1024x512 (half the memory and clear cost).
+	if( renderW > 1024 )
+	{
+		renderW = 1024;
+		renderH = (int)( ( (long long)nativeH * renderW + nativeW / 2 ) / nativeW );
+		if( renderH < 16 ) renderH = 16;
+	}
+
+	int texW = Android_NextPowerOfTwo( renderW );
+	int texH = Android_NextPowerOfTwo( renderH );
+
+	GLenum status = GL_FRAMEBUFFER_COMPLETE;
+	qglGenFramebuffersEXT( 1, &s_AndroidFBO );
+	qglBindFramebufferEXT( GL_FRAMEBUFFER, s_AndroidFBO );
+
+	qglGenTextures( 1, &s_AndroidFBOTex );
+	qglBindTexture( GL_TEXTURE_2D, s_AndroidFBOTex );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+	qglTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, texW, texH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL );
+	qglFramebufferTexture2DEXT( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_AndroidFBOTex, 0 );
+
+	qglGenRenderbuffersEXT( 1, &s_AndroidFBODepth );
+	qglBindRenderbufferEXT( GL_RENDERBUFFER, s_AndroidFBODepth );
+	qglRenderbufferStorageEXT( GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, texW, texH );
+	qglFramebufferRenderbufferEXT( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, s_AndroidFBODepth );
+
+	status = qglCheckFramebufferStatusEXT( GL_FRAMEBUFFER );
+	qglBindFramebufferEXT( GL_FRAMEBUFFER, 0 );
+	qglBindRenderbufferEXT( GL_RENDERBUFFER, 0 );
+	qglBindTexture( GL_TEXTURE_2D, 0 );
+
+	if( status != GL_FRAMEBUFFER_COMPLETE )
+	{
+		Android_Log( 6, "GL android_scaled_fbo incomplete status=0x%x native=%dx%d target=%dx%d tex=%dx%d",
+			(unsigned int)status, nativeW, nativeH, renderW, renderH, texW, texH );
+		Android_DestroyScaledFBO();
+		return;
+	}
+
+	s_AndroidNativeWidth = nativeW;
+	s_AndroidNativeHeight = nativeH;
+	s_AndroidTexWidth = texW;
+	s_AndroidTexHeight = texH;
+	g_AndroidRenderWidth = renderW;
+	g_AndroidRenderHeight = renderH;
+
+	Android_Log( 4, "GL android_scaled_fbo ready native=%dx%d render=%dx%d tex=%dx%d",
+		nativeW, nativeH, renderW, renderH, texW, texH );
+}
+#endif
 
 BOOL gfMiniDriver = FALSE;
 
@@ -155,6 +290,25 @@ extern GLenum oldtarget;
 
 void CheckMultiTextureExtensions( void )
 {
+#ifdef __ANDROID__
+	// The GLES1 immediate-mode compatibility layer only carries one texture
+	// coordinate set per vertex, so the desktop GL_ARB_multitexture path
+	// (glMultiTexCoord2fARB) cannot be used. Keep the single-texture
+	// base-pass + lightmap-blend path, which the compatibility layer handles.
+	gl_mtexable = 0;
+	Con_DPrintf(const_cast<char*>("Android GLES1: multitexture disabled, using single-texture lightmaps.\n"));
+	return;
+#endif
+
+	// Diagnostic switch to exercise the single-texture lightmap path on
+	// desktop OpenGL (same code path Android/GLES1 uses).
+	if (COM_CheckParm(const_cast<char*>("-nomtex")) || getenv("REGOLDSRC_NO_MTEX"))
+	{
+		gl_mtexable = 0;
+		Con_DPrintf(const_cast<char*>("Multitexture disabled by request; using single-texture lightmaps.\n"));
+		return;
+	}
+
 	if (!gl_extensions)
 	{
 		Con_DPrintf(const_cast<char*>("NO Multitexture extensions found.\n"));
@@ -437,8 +591,37 @@ void GL_Init( void )
 		g_bSupportsNPOTTextures = TRUE;
 	}
 
+#ifdef __ANDROID__
+	Android_Log( 4, "GL_VENDOR=%s", gl_vendor ? gl_vendor : "(null)" );
+	Android_Log( 4, "GL_RENDERER=%s", gl_renderer ? gl_renderer : "(null)" );
+	Android_Log( 4, "GL_VERSION=%s", gl_version ? gl_version : "(null)" );
+	Android_Log( 4, "GL_SIZES r=%d g=%d b=%d a=%d depth=%d mtexable=%d npot=%d",
+		r, g, b, a, depth, gl_mtexable, g_bSupportsNPOTTextures ? 1 : 0 );
+	Android_Log( 4, "GL_EXTENSIONS=%.900s", gl_extensions ? gl_extensions : "(null)" );
+#endif
+
 	qglClearColor(1.0, 0.0, 0.0, 0.0);
 	qglCullFace(GL_FRONT);
+#ifdef __ANDROID__
+	// Reset every piece of fixed-function state the menu/VGUI code may have
+	// changed before the first 3D scene. A stale depth mask, scissor box,
+	// blend mode, fog or vertex array can otherwise make the whole world
+	// disappear while 2D HUD elements still render.
+	qglDisable(GL_SCISSOR_TEST);
+	qglDisable(GL_BLEND);
+	qglDisable(GL_FOG);
+	qglDisable(GL_ALPHA_TEST);
+	qglDisable(GL_LIGHTING);
+	if( qglDisableClientState )
+	{
+		qglDisableClientState(GL_VERTEX_ARRAY);
+		qglDisableClientState(GL_NORMAL_ARRAY);
+		qglDisableClientState(GL_COLOR_ARRAY);
+		qglDisableClientState(GL_TEXTURE_COORD_ARRAY);
+	}
+	if( qglDepthMask ) qglDepthMask(GL_TRUE);
+	if( qglColorMask ) qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+#endif
 	qglEnable(GL_TEXTURE_2D);
 
 	qglEnable(GL_ALPHA_TEST);
@@ -477,6 +660,40 @@ void GL_BeginRendering( int* x, int* y, int* width, int* height )
 	extern cvar_t gl_clear;
 
 	*x = *y = 0;
+#ifdef __ANDROID__
+	if (s_AndroidFBO)
+	{
+		qglBindFramebufferEXT(GL_FRAMEBUFFER, s_AndroidFBO);
+		*width = g_AndroidRenderWidth;
+		*height = g_AndroidRenderHeight;
+		vid.width = vid.conwidth = *width;
+		vid.height = vid.conheight = *height;
+
+		if (gl_vsync.value != vsync)
+		{
+			SDL_GL_SetSwapInterval(gl_vsync.value > 0);
+			vsync = gl_vsync.value != 0;
+		}
+
+		qglDisable(GL_SCISSOR_TEST);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glDepthMask(GL_TRUE);
+		glClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+
+		// Only clear the visible sub-rectangle of the power-of-two FBO.
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(0, 0, g_AndroidRenderWidth, g_AndroidRenderHeight);
+		if (gl_clear.value)
+			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		else
+			glClear(GL_DEPTH_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+
+		QGL_GLES1_ResetStateCache();
+		GLimp_LogNewFrame();
+		return;
+	}
+#endif
 	if (VideoMode_IsWindowed() || !s_BackBufferFBO.s_hBackBufferFBO)
 	{
 		int dw = 0, dh = 0;
@@ -535,12 +752,113 @@ void GL_BeginRendering( int* x, int* y, int* width, int* height )
 		}
 	}
 
+#ifdef __ANDROID__
+	QGL_GLES1_ResetStateCache();
+#endif
 	GLimp_LogNewFrame();
 }
 
 
 void GL_EndRendering( void )
 {
+#ifdef __ANDROID__
+	if (s_AndroidFBO)
+	{
+		// Present the low-resolution FBO texture across the entire native
+		// full-screen surface. Texture coordinates sample only the rendered
+		// sub-rectangle inside the power-of-two texture.
+		qglBindFramebufferEXT(GL_FRAMEBUFFER, 0);
+		qglDisable(GL_SCISSOR_TEST);
+		qglViewport(0, 0, s_AndroidNativeWidth, s_AndroidNativeHeight);
+
+		qglMatrixMode(GL_PROJECTION);
+		qglPushMatrix();
+		qglLoadIdentity();
+
+		qglMatrixMode(GL_MODELVIEW);
+		qglPushMatrix();
+		qglLoadIdentity();
+
+		qglDisable(GL_DEPTH_TEST);
+		qglDisable(GL_CULL_FACE);
+		qglDisable(GL_ALPHA_TEST);
+		qglDisable(GL_BLEND);
+		qglDisable(GL_FOG);
+		qglDisable(GL_LIGHTING);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		qglDepthMask(GL_FALSE);
+
+		qglEnable(GL_TEXTURE_2D);
+		qglTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+		qglBindTexture(GL_TEXTURE_2D, s_AndroidFBOTex);
+		qglColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+		const float u = (float)g_AndroidRenderWidth / (float)s_AndroidTexWidth;
+		const float v = (float)g_AndroidRenderHeight / (float)s_AndroidTexHeight;
+
+		if( qglDrawArrays && qglVertexPointer && qglTexCoordPointer && qglEnableClientState && qglDisableClientState )
+		{
+			// Direct client-array blit in clip space: avoids the matrix setup
+			// and the immediate-mode QUADS expansion on every frame.
+			static const GLfloat blitVerts[18] = {
+				-1.0f, 1.0f, 1.0f, 1.0f, 1.0f, -1.0f,
+				-1.0f, 1.0f, 1.0f, -1.0f, -1.0f, -1.0f
+			};
+			// Static so the client-array pointer stays valid after the frame.
+			static GLfloat blitTex[12];
+			blitTex[0] = 0.0f; blitTex[1] = v;
+			blitTex[2] = u;    blitTex[3] = v;
+			blitTex[4] = u;    blitTex[5] = 0.0f;
+			blitTex[6] = 0.0f; blitTex[7] = v;
+			blitTex[8] = u;    blitTex[9] = 0.0f;
+			blitTex[10] = 0.0f; blitTex[11] = 0.0f;
+
+			qglEnableClientState(GL_VERTEX_ARRAY);
+			qglVertexPointer(2, GL_FLOAT, 0, blitVerts);
+			qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
+			qglTexCoordPointer(2, GL_FLOAT, 0, blitTex);
+			qglDisableClientState(GL_COLOR_ARRAY);
+			qglDisableClientState(GL_NORMAL_ARRAY);
+			qglDrawArrays(GL_TRIANGLES, 0, 6);
+		}
+		else
+		{
+			qglOrtho(0.0, (double)s_AndroidNativeWidth, (double)s_AndroidNativeHeight, 0.0, -1.0, 1.0);
+
+			qglBegin(GL_QUADS);
+			qglTexCoord2f(0.0f, v);
+			qglVertex2f(0.0f, 0.0f);
+			qglTexCoord2f(u, v);
+			qglVertex2f((GLfloat)s_AndroidNativeWidth, 0.0f);
+			qglTexCoord2f(u, 0.0f);
+			qglVertex2f((GLfloat)s_AndroidNativeWidth, (GLfloat)s_AndroidNativeHeight);
+			qglTexCoord2f(0.0f, 0.0f);
+			qglVertex2f(0.0f, (GLfloat)s_AndroidNativeHeight);
+			qglEnd();
+		}
+
+		qglBindTexture(GL_TEXTURE_2D, 0);
+		qglTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+
+		qglMatrixMode(GL_PROJECTION);
+		qglPopMatrix();
+		qglMatrixMode(GL_MODELVIEW);
+		qglPopMatrix();
+
+		qglEnable(GL_DEPTH_TEST);
+		qglEnable(GL_CULL_FACE);
+		qglEnable(GL_ALPHA_TEST);
+		qglDepthMask(GL_TRUE);
+
+		// The engine's texture cache still thinks the last world texture is
+		// bound; invalidate it so the next frame rebinds real textures.
+		extern int currenttexture;
+		currenttexture = -1;
+
+		VID_FlipScreen();
+		return;
+	}
+#endif
 	if (s_BackBufferFBO.s_hBackBufferFBO)
 	{
 		int srcWide, srcTall;
@@ -877,13 +1195,14 @@ int GL_SetMode( SDL_Window* mainwindow, HDC* pmaindc, HGLRC* pbaseRC, int fD3D, 
 		}
 
 #ifdef __ANDROID__
-		// GLES1 has no GL_TEXTURE_RECTANGLE, so the scaled-FBO copy path
-		// (GL_EndRendering) cannot work. Always render directly to the
-		// default framebuffer on Android.
+		// GLES1 has no GL_TEXTURE_RECTANGLE, so the legacy desktop scaled-FBO
+		// copy path cannot work. Use the Android GLES1 texture FBO path
+		// (glTexImage2D + fullscreen textured quad) instead.
 		bDoScaledFBO = FALSE;
 		s_bSupportsBlitTexturing = FALSE;
 		s_MSAAFBO.s_hBackBufferFBO = 0;
 		s_BackBufferFBO.s_hBackBufferFBO = 0;
+		Android_CreateScaledFBO();
 #endif
 
 		if (VideoMode_IsWindowed())

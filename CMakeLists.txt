@@ -44,8 +44,13 @@ if( ANDROID )
 	# guarantee that every translation unit (including interface registrations
 	# in static constructors) is present in the final shared object.
 	set( REGOLDSRC_LIB_TYPE OBJECT )
+	set( REGOLDSRC_STATIC_LIB_TYPE OBJECT )
 else()
 	set( REGOLDSRC_LIB_TYPE SHARED )
+	# Helper modules (tier1, VGUI controls, font surfaces) are internal static
+	# libraries on desktop platforms. Building them as DLLs leaves every symbol
+	# unresolved and produces an empty import library without dllexport marks.
+	set( REGOLDSRC_STATIC_LIB_TYPE STATIC )
 endif()
 
 if( ANDROID )

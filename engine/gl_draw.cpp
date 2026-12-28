@@ -126,6 +126,8 @@ void Download4444( void )
 //	return FALSE;
 //}
 
+extern void R_FlushPolyBatch( void );
+
 void GL_Bind( int texnum )
 {
 	int paletteIndex;
@@ -133,6 +135,9 @@ void GL_Bind( int texnum )
 	paletteIndex = (texnum >> 16) - 1;
 	if (currenttexture == texnum)
 		return;
+
+	// Submit any pending batched world polygons before the texture changes.
+	R_FlushPolyBatch();
 
 	currenttexture = texnum;
 	qglBindTexture(GL_TEXTURE_2D, texnum);

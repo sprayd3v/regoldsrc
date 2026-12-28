@@ -1293,9 +1293,13 @@ void CL_ProcessFile(qboolean successfully_received, const char *filename)
 	{
 		if (filename && filename[0] != '!')
 			Con_Printf(const_cast<char*>("Processing %s\n"), CL_CleanFileName(filename));
+		Android_Log( 4, "STAGE 22 CL_ProcessFile ok '%s'", CL_CleanFileName(filename) );
 	}
 	else
+	{
 		Con_Printf(const_cast<char*>("Error: server failed to transmit file '%s'\n"), CL_CleanFileName(filename));
+		Android_Log( 4, "STAGE 22 CL_ProcessFile failed '%s'", CL_CleanFileName(filename) );
+	}
 
 	if (!Q_strncasecmp(filename, "sound/", Q_strlen("sound/")))
 		pfilename = &filename[Q_strlen("sound/")];

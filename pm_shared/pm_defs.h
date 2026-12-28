@@ -218,6 +218,9 @@ typedef struct playermove_s
 	pmtrace_t		(*PM_PlayerTraceEx) (float *start, float *end, int traceFlags, int (*pfnIgnore)( physent_t *pe ) );
 	int				(*PM_TestPlayerPositionEx) (float *pos, pmtrace_t *ptrace, int (*pfnIgnore)( physent_t *pe ) );
 	struct pmtrace_s *(*PM_TraceLineEx)( float *start, float *end, int flags, int usehulll, int (*pfnIgnore)( physent_t *pe ) );
+	// Present in hlsdk-portable's playermove_t; keep the tail layout identical
+	// so client.dll's pm_shared code never reads past the engine's struct.
+	struct msurface_s *(*PM_TraceSurface)( int ground, float *vstart, float *vend );
 } playermove_t;
 
 #endif

@@ -32,7 +32,11 @@ extern const unsigned int SYS_WAIT_ABANDONED;
 unsigned int Sys_WaitForSingleObject(WHANDLE mutexHandle, int milliseconds);
 
 // window handling
+#ifdef _WIN32
+typedef int ( __stdcall *SysEnumWindowsCallback_t )( WHANDLE wnd, int lparam );
+#else
 typedef int ( *SysEnumWindowsCallback_t )( WHANDLE wnd, int lparam );
+#endif
 
 unsigned int Sys_RegisterWindowMessage(const char *msgName);
 WHANDLE Sys_FindWindow(const char *className, const char *windowName);

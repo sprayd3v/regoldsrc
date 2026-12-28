@@ -1,4 +1,5 @@
 #include "quakedef.h"
+#include "../common/android_support.h"
 
 #include "client.h"
 #include "modinfo.h"
@@ -2180,20 +2181,25 @@ void SV_ConnectClient(void)
 	host_client = client;
 	client->userid = g_userid++;
 
+	// Without a logged-on Steam game server the built-in local client has no
+	// Steam auth ticket to send (Steam_GSInitiateGameConnection() returns 0).
+	// Accept loopback connections in that case so offline single-player and
+	// local listen servers still start. Android is always offline.
+	bool bBypassSteamAuth;
 #ifdef __ANDROID__
-	// Steam is completely disabled on Android. The built-in client still
-	// announces PROTOCOL_STEAM, but Steam_GSInitiateGameConnection() returns
-	// no ticket, so accept the local connection without certificate checks.
-	if (nAuthProtocol == PROTOCOL_STEAM)
+	bBypassSteamAuth = nAuthProtocol == PROTOCOL_STEAM;
+#else
+	bBypassSteamAuth = nAuthProtocol == PROTOCOL_STEAM &&
+		adr.type == NA_LOOPBACK && !Steam_GSBLoggedOn();
+#endif
+	if (bBypassSteamAuth)
 	{
 		client->network_userid.clientip = *(uint32*)&adr.ip[0];
 		client->netchan.remote_address.port = adr.port ? adr.port : port;
 		host_client->network_userid.idtype = AUTH_IDTYPE_STEAM;
 		host_client->network_userid.m_SteamID = 0;
 	}
-	else
-#endif
-	if (nAuthProtocol == PROTOCOL_STEAM)
+	else if (nAuthProtocol == PROTOCOL_STEAM)
 	{
 		char szSteamAuthBuf[1024];
 		int len = net_message.cursize - msg_readcount;
@@ -5373,6 +5379,7 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 	Q_strncpy(oldname, sv.name, sizeof(oldname) - 1);
 	oldname[sizeof(oldname) - 1] = 0;
 	Host_ClearMemory(FALSE);
+	Android_Log( 4, "STAGE 21s1 Host_ClearMemory done" );
 
 	cl = svs.clients;
 	for (i = 0; i < svs.maxclientslimit; i++, cl++)
@@ -5459,6 +5466,9 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 		sv.active = FALSE;
 		return 0;
 	}
+	Android_Log( 4, "STAGE 21s2 worldmodel=%p numsubmodels=%d entities=%p",
+		static_cast<void*>( sv.worldmodel ), sv.worldmodel->numsubmodels,
+		static_cast<void*>( sv.worldmodel->entities ) );
 
 	Sequence_OnLevelLoad(server);
 	ContinueLoadingProgressBar("Server", 4, 0.0);
@@ -5523,13 +5533,16 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 	gGlobalVariables.mapname = (size_t)sv.name - (size_t)pr_strings;
 	gGlobalVariables.startspot = (size_t)sv.startspot - (size_t)pr_strings;
 	SV_SetMoveVars();
+	Android_Log( 4, "STAGE 21s3 SV_SpawnServer done" );
 
 	return 1;
 }
 
 void SV_LoadEntities(void)
 {
+	Android_Log( 4, "STAGE 21s4 SV_LoadEntities begin" );
 	ED_LoadFromFile(sv.worldmodel->entities);
+	Android_Log( 4, "STAGE 21s5 SV_LoadEntities done num_edicts=%d", sv.num_edicts );
 }
 
 void SV_ClearEntities(void)
@@ -6988,6 +7001,13 @@ qboolean IsGameSubscribed(const char* game)
 
 	// Subscribed.
 	if (ISteamApps_BIsSubscribedApp(appID))
+	{
+		return TRUE;
+	}
+
+	// No Steam client available (offline/local launch): do not block local
+	// game data on a subscription check that can never succeed.
+	if (!SteamApps())
 	{
 		return TRUE;
 	}

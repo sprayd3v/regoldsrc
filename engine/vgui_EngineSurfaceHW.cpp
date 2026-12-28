@@ -17,6 +17,13 @@
 #include "view.h"
 #include "gl_screen.h"
 
+#ifdef __ANDROID__
+#include "android_support.h"
+#include "pm_shared/pm_movevars.h"
+#endif
+
+extern cvar_t gl_zmax;
+
 #include <tier1/UtlRBTree.h>
 
 RECT g_ScissorRect; // vgui_EngineSurfaceHW.cpp:110
@@ -164,13 +171,29 @@ void EngineSurface::pushMakeCurrent( int* insets, int* absExtents, int* clipRect
 			SDL_GetWindowPosition((SDL_Window*)pmainwindow, (int*)&pnt.x, (int*)&pnt.y);
 	}
 
+#ifdef __ANDROID__
+	{
+		extern int g_AndroidRenderWidth;
+		extern int g_AndroidRenderHeight;
+		if (g_AndroidRenderWidth > 0 && g_AndroidRenderHeight > 0)
+		{
+			rect.right = g_AndroidRenderWidth;
+			rect.bottom = g_AndroidRenderHeight;
+		}
+		else
+		{
+			SDL_GetWindowSize((SDL_Window*)pmainwindow, (int*)&rect.right, (int*)&rect.bottom);
+		}
+	}
+#else
 	if (VideoMode_IsWindowed())
 		SDL_GetWindowSize((SDL_Window*)pmainwindow, (int*)&rect.right, (int*)&rect.bottom);
 	else
 		VideoMode_GetCurrentVideoMode((int*)&rect.right, (int*)&rect.bottom, NULL);
+#endif
 
-	qglPushMatrix();
 	qglMatrixMode(GL_PROJECTION);
+	qglPushMatrix();
 	qglLoadIdentity();
 	qglOrtho(0, rect.right, rect.bottom, 0, -1, 1);
 
@@ -200,9 +223,14 @@ void EngineSurface::popMakeCurrent()
 {
 	drawFlushText();
 
+	// pushMakeCurrent() saves one matrix on each stack, so pop the projection
+	// stack while PROJECTION is selected and the modelview stack while
+	// MODELVIEW is selected. The old code switched straight back to MODELVIEW
+	// and popped it twice, leaving the projection matrix replaced by the
+	// scissored 2D ortho matrix after VGUI finished painting.
 	qglMatrixMode(GL_PROJECTION);
-	qglMatrixMode(GL_MODELVIEW);
 	qglPopMatrix();
+	qglMatrixMode(GL_MODELVIEW);
 	qglPopMatrix();
 
 	g_bScissor = false;
@@ -724,6 +752,11 @@ void EngineSurface::drawFlushText()
 {
 	if (g_iVertexBufferEntriesUsed > 0)
 	{
+		// The GLES1 immediate-mode layer intentionally leaves its client
+		// arrays enabled between draws. Disable the arrays this batch does not
+		// supply so they cannot leak stale world colors/normals into glyphs.
+		qglDisableClientState(GL_COLOR_ARRAY);
+		qglDisableClientState(GL_NORMAL_ARRAY);
 		qglEnableClientState(GL_VERTEX_ARRAY);
 		qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
@@ -753,6 +786,14 @@ void EngineSurface::drawFlushText()
 		qglDrawArrays(GL_TRIANGLES, 0, quadCount * 6);
 
 		qglDisable(GL_BLEND);
+
+		// Do not leak enabled client-side arrays into the 3D renderer or the
+		// GLES1 immediate-mode compatibility layer: they point at the static
+		// VGUI glyph scratch buffers.
+		qglDisableClientState(GL_VERTEX_ARRAY);
+		qglDisableClientState(GL_TEXTURE_COORD_ARRAY);
+		qglDisableClientState(GL_COLOR_ARRAY);
+		qglDisableClientState(GL_NORMAL_ARRAY);
 
 		g_iVertexBufferEntriesUsed = 0;
 	}
@@ -892,7 +933,7 @@ void EngineSurface::drawUpdateRegionTextureBGRA( int nTextureID, int x, int y, c
 
 	qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, pTexture->_wide, tall, GL_BGRA, GL_UNSIGNED_BYTE, &pchData[4 * y * pTexture->_wide]);
 
-	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	qglPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 }
 
 /*
@@ -922,12 +963,33 @@ void VGui_ViewportPaintBackground( int* extents )
 	pnt.x = 0;
 	pnt.y = 0;
 
+#ifdef __ANDROID__
+	// Android has no desktop window position; the EGL drawable is the whole
+	// surface. When the scaled render FBO is active the world/HUD coordinate
+	// space is the FBO render size, not the native drawable size.
+	pnt.x = 0;
+	pnt.y = 0;
+	extern int g_AndroidRenderWidth;
+	extern int g_AndroidRenderHeight;
+	if (g_AndroidRenderWidth > 0 && g_AndroidRenderHeight > 0)
+	{
+		rect.right = g_AndroidRenderWidth;
+		rect.bottom = g_AndroidRenderHeight;
+	}
+	else
+	{
+		SDL_GL_GetDrawableSize((SDL_Window*)pmainwindow, (int*)&rect.right, (int*)&rect.bottom);
+		if (rect.right <= 0 || rect.bottom <= 0)
+			SDL_GetWindowSize((SDL_Window*)pmainwindow, (int*)&rect.right, (int*)&rect.bottom);
+	}
+#else
 	SDL_GetWindowPosition((SDL_Window*)pmainwindow, (int*)&pnt.x, (int*)&pnt.y);
 
 	if (VideoMode_IsWindowed())
 		SDL_GetWindowSize((SDL_Window*)pmainwindow, (int*)&rect.right, (int*)&rect.bottom);
 	else
 		VideoMode_GetCurrentVideoMode((int*)&rect.right, (int*)&rect.bottom, NULL);
+#endif
 
 	glx = extents[0] - pnt.x;
 	gly = pnt.y + glheight - extents[3];
@@ -936,8 +998,65 @@ void VGui_ViewportPaintBackground( int* extents )
 
 	SCR_CalcRefdef();
 
+#ifdef __ANDROID__
+	extern int c_brush_polys, c_alias_polys;
+	static int s_worldViewLog = 0;
+	const bool logThisView = s_worldViewLog < 6;
+	if( logThisView )
+	{
+		Android_Log( 4, "WORLD_VIEW pre ext=%d,%d,%d,%d win=%dx%d glx=%d gly=%d glwh=%dx%d vrect=%d,%d,%dx%d state=%d signon=%d water=%d onlyClient=%d gui=%d keydest=%d",
+			extents[0], extents[1], extents[2], extents[3], rect.right, (int)rect.bottom,
+			glx, gly, glwidth, glheight,
+			r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height,
+			(int)cls.state, (int)cls.signon, cl.waterlevel, (int)r_refdef.onlyClientDraws,
+			VGuiWrap2_IsGameUIVisible(), (int)key_dest );
+	}
+#endif
+
 	// Draw world, etc.
 	V_RenderView();
+
+#ifdef __ANDROID__
+	if( logThisView )
+	{
+		GLenum glErr = qglGetError ? qglGetError() : 0;
+		GLint vp[4] = { 0, 0, 0, 0 };
+		GLboolean stDepth = 0, stTex = 0, stCull = 0, stBlend = 0, stAlpha = 0, stScissor = 0;
+		GLboolean depthMask = 0;
+		if( qglGetIntegerv ) qglGetIntegerv( GL_VIEWPORT, vp );
+		if( qglGetBooleanv )
+		{
+			qglGetBooleanv( GL_DEPTH_TEST, &stDepth );
+			qglGetBooleanv( GL_TEXTURE_2D, &stTex );
+			qglGetBooleanv( GL_CULL_FACE, &stCull );
+			qglGetBooleanv( GL_BLEND, &stBlend );
+			qglGetBooleanv( GL_ALPHA_TEST, &stAlpha );
+			qglGetBooleanv( GL_SCISSOR_TEST, &stScissor );
+			qglGetBooleanv( GL_DEPTH_WRITEMASK, &depthMask );
+		}
+		unsigned char px[4] = { 0, 0, 0, 0 };
+		if( qglReadPixels && glwidth > 0 && glheight > 0 )
+		{
+			qglReadPixels( glx + glwidth / 2, gly + glheight / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px );
+			// Drain any error the readback itself might raise before logging.
+			if( qglGetError ) (void)qglGetError();
+		}
+		GLenum glErr2 = qglGetError ? qglGetError() : 0;
+		int viewLeaf = -1;
+		if( r_viewleaf && cl.worldmodel && cl.worldmodel->leafs )
+			viewLeaf = (int)( r_viewleaf - cl.worldmodel->leafs );
+		Android_Log( 4, "WORLD_VIEW post brush=%d alias=%d vieworg=%.1f,%.1f,%.1f angles=%.1f,%.1f,%.1f leaf=%d zmax=%.1f zcvar=%.1f fov=%.1f",
+			c_brush_polys, c_alias_polys,
+			r_refdef.vieworg[0], r_refdef.vieworg[1], r_refdef.vieworg[2],
+			r_refdef.viewangles[0], r_refdef.viewangles[1], r_refdef.viewangles[2],
+			viewLeaf, movevars.zmax, gl_zmax.value, scr_fov_value );
+		Android_Log( 4, "WORLD_GL viewport=%d,%d,%dx%d depth=%d tex=%d cull=%d blend=%d alpha=%d scissor=%d dmask=%d center=%d,%d,%d,%d glerr=0x%x next=0x%x",
+			vp[0], vp[1], vp[2], vp[3], (int)stDepth, (int)stTex, (int)stCull, (int)stBlend,
+			(int)stAlpha, (int)stScissor, (int)depthMask, px[0], px[1], px[2], px[3],
+			(unsigned int)glErr, (unsigned int)glErr2 );
+		s_worldViewLog++;
+	}
+#endif
 
 	GLBeginHud();
 

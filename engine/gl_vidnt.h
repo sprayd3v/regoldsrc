@@ -28,6 +28,10 @@ void GL_BeginRendering( int* x, int* y, int* width, int* height );
 
 void GL_EndRendering();
 
+// Active Android internal render target size (0 when rendering directly).
+extern int g_AndroidRenderWidth;
+extern int g_AndroidRenderHeight;
+
 void VID_TakeSnapshotRect( const char* pFilename, int x, int y, int w, int h );
 
 void VID_TakeSnapshot( const char* pFilename );

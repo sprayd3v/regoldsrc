@@ -317,7 +317,8 @@ static void TextMessageParse( byte* pMemFile, int fileSize )
 
 	client_textmessage_t	textMessages[MAX_MESSAGES];
 
-	int			i, nameHeapSize, textHeapSize, messageSize, nameOffset;
+	int			i, nameHeapSize, textHeapSize, messageSize;
+	ptrdiff_t	nameOffset;
 
 	lastNamePos = 0;
 	lineNumber = 0;
@@ -398,6 +399,9 @@ static void TextMessageParse( byte* pMemFile, int fileSize )
 	}
 
 	Con_DPrintf(const_cast<char*>("Parsed %d text messages\n"), messageCount);
+	if (messageCount <= 0)
+		return;
+
 	nameHeapSize = lastNamePos;
 	textHeapSize = 0;
 	for (i = 0; i < messageCount; i++)
@@ -415,6 +419,10 @@ static void TextMessageParse( byte* pMemFile, int fileSize )
 	// Copy Name heap
 	pNameHeap = ((char*)gMessageTable) + messageSize;
 	Q_memcpy(pNameHeap, nameHeap, nameHeapSize);
+	// pName currently points into nameHeap[] on the stack; the difference to
+	// the heap copy is a pointer-sized value on 64-bit targets. Storing it in
+	// an int truncated the high bits and produced invalid pName pointers in
+	// gMessageTable (TextMessageGet crashed in Q_strcasecmp).
 	nameOffset = pNameHeap - gMessageTable[0].pName;
 
 	// Copy text & fixup pointers

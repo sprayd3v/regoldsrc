@@ -175,6 +175,20 @@ void V_StopPitchDrift( void )
 
 }
 
+// Touch pad movement and touch/gyro look are forwarded by the engine through
+// these entry points. The GoldSource backend keeps them until the next IN_Move.
+void GoldSourceInput::IN_ClientMoveEvent( float forwardmove, float sidemove )
+{
+	touch_forward = forwardmove;
+	touch_side = sidemove;
+}
+
+void GoldSourceInput::IN_ClientLookEvent( float relyaw, float relpitch )
+{
+	touch_look_yaw += relyaw;
+	touch_look_pitch += relpitch;
+}
+
 // mouse variables
 cvar_t *m_filter;
 extern cvar_t *sensitivity;
@@ -1581,6 +1595,56 @@ void GoldSourceInput::IN_Move ( float frametime, usercmd_t *cmd)
 	}
 
 	IN_JoyMove ( frametime, cmd);
+
+	// Touch drag / gyroscope look accumulated via IN_ClientLookEvent.
+	if( touch_look_yaw != 0.0f || touch_look_pitch != 0.0f )
+	{
+		if( !gHUD.m_iIntermission )
+		{
+			vec3_t viewangles;
+
+			if( CL_IsDead() )
+				viewangles = dead_viewangles;
+			else
+				gEngfuncs.GetViewAngles( viewangles );
+
+			if( in_mlook.state & 1 )
+				V_StopPitchDrift();
+
+			float mouse_sensitivity = gHUD.GetSensitivity() != 0 ? gHUD.GetSensitivity() : IN_GetMouseSensitivity();
+			viewangles[YAW] += touch_look_yaw * mouse_sensitivity;
+			if( gHUD.m_MOTD.m_bShow )
+				gHUD.m_MOTD.scroll += touch_look_pitch * mouse_sensitivity;
+			else
+				viewangles[PITCH] += touch_look_pitch * mouse_sensitivity;
+
+			if( viewangles[PITCH] > cl_pitchdown->value )
+				viewangles[PITCH] = cl_pitchdown->value;
+			if( viewangles[PITCH] < -cl_pitchup->value )
+				viewangles[PITCH] = -cl_pitchup->value;
+
+			if( !CL_IsDead() )
+				gEngfuncs.SetViewAngles( viewangles );
+
+			dead_viewangles = viewangles;
+		}
+
+		touch_look_yaw = 0.0f;
+		touch_look_pitch = 0.0f;
+	}
+
+	// Analog movement pad vector forwarded every frame by the engine.
+	if( touch_forward != 0.0f || touch_side != 0.0f )
+	{
+		cmd->forwardmove += cl_forwardspeed->value * touch_forward;
+		cmd->sidemove += cl_sidespeed->value * touch_side;
+
+		if( in_speed.state & 1 )
+		{
+			cmd->forwardmove *= cl_movespeedkey->value;
+			cmd->sidemove *= cl_movespeedkey->value;
+		}
+	}
 }
 
 /*
@@ -1591,6 +1655,8 @@ IN_Init
 void GoldSourceInput::IN_Init (void)
 {
 	ignoreNextDelta = false;
+	touch_look_yaw = touch_look_pitch = 0.0f;
+	touch_forward = touch_side = 0.0f;
 	m_filter				= gEngfuncs.pfnRegisterVariable ( "m_filter","0", FCVAR_ARCHIVE );
 	sensitivity			 = gEngfuncs.pfnRegisterVariable ( "sensitivity","3", FCVAR_ARCHIVE | FCVAR_FILTERSTUFFTEXT ); // user mouse sensitivity setting.
 

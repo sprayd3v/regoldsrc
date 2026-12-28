@@ -147,12 +147,20 @@ BEGIN_SRC( VGUI2_CONTROLS_HEADER_FILES "Header Files" )
 END_SRC( VGUI2_CONTROLS_HEADER_FILES "Header Files" )
 
 add_library(
-	vgui2_controls ${REGOLDSRC_LIB_TYPE}
+	vgui2_controls ${REGOLDSRC_STATIC_LIB_TYPE}
 	${VGUI2_CONTROLS_SOURCE_FILES} ${VGUI2_CONTROLS_HEADER_FILES}
 )
 set_property(
 	TARGET vgui2_controls
 	PROPERTY FOLDER "Static Libraries"
+)
+
+target_link_libraries(
+	vgui2_controls PUBLIC
+
+	tier0
+	tier1
+	vstdlib
 )
 
 target_include_directories(

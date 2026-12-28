@@ -490,6 +490,12 @@ void SCR_UpdateScreen( void )
 			SCR_CheckDrawCenterString();
 		}
 
+#ifdef __ANDROID__
+		// Draw the touch action buttons last so they stay visible over the HUD.
+		extern void Android_DrawTouchControls( void );
+		Android_DrawTouchControls();
+#endif
+
 		GLFinishHud();
 
 		if (g_modfuncs.m_pfnFrameRender2)

@@ -10,11 +10,13 @@
 
 #include <stdlib.h>
 
-// Declared by vprof.h but only defined in the Windows VProf build.
+// Declared by vprof.h on non-Windows targets (and Xbox) only.
+#if !defined( _WIN32 ) || defined( _XBOX )
 void CVProfNode::operator delete( void* p )
 {
 	free( p );
 }
+#endif
 
 int CVProfNode::s_iCurrentUniqueNodeID = 0;
 
