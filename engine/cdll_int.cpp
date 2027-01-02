@@ -205,6 +205,8 @@ typedef void ( *ClientLookEventFn )( float, float );
 static ClientMoveEventFn s_pIN_ClientMoveEvent = nullptr;
 static ClientLookEventFn s_pIN_ClientLookEvent = nullptr;
 
+extern void ClientDLL_CS16CompatInit( void* hClientDLL );
+
 BlobFootprint_t g_blobfootprintClient = {};
 
 bool LoadSecureClient( const char* pszDllName )
@@ -309,6 +311,7 @@ void LoadInsecureClient( const char* pszFullPathClientDLLName )
 	LOAD_IFACE_FUNC( cl_funcs.pChatInputPosition, "HUD_ChatInputPosition", false );
 	LOAD_IFACE_FUNC( cl_funcs.pClientFactory, "ClientFactory", false );
 	LOAD_IFACE_FUNC( cl_funcs.pGetPlayerTeam, "HUD_GetPlayerTeam", false );
+
 }
 
 void ClientDLL_Init()
@@ -326,18 +329,43 @@ void ClientDLL_Init()
 
 	cls.fSecureClient = false;
 
+	Android_Log( 4, "ClientDLL_Init: com_gamedir='%s' fullClient='%s'", com_gamedir, g_szfullClientName );
+	// Select the bundled Counter-Strike client module for cstrike/czero mods.
+	const bool bCStrikeMod = !Q_stricmp( com_gamedir, "cstrike" ) ||
+		!Q_stricmp( com_gamedir, "cstrike_beta" ) || !Q_stricmp( com_gamedir, "czero" );
+	Android_SetCStrikeModuleMode( bCStrikeMod ? 1 : 0 );
+
 	bool bSecureLoaded = LoadSecureClient( g_szfullClientName );
+	Android_Log( 4, "ClientDLL_Init: LoadSecureClient=%d fClientLoaded=%d", bSecureLoaded ? 1 : 0, fClientLoaded ? 1 : 0 );
 
 	if( !bSecureLoaded && !fClientLoaded )
 	{
 		LoadInsecureClient( g_szfullClientName );
 	}
 
+	// These optional FWGS extensions must be resolved for both the secure
+	// (Windows) and insecure client loading paths. LoadInsecureClient did it
+	// only for the insecure path, which left mouse look dead on PC where the
+	// secure client loader is always used.
+	s_pIN_ClientMoveEvent = reinterpret_cast< ClientMoveEventFn >(
+		Sys_GetProcAddress( hClientDLL, "IN_ClientMoveEvent" ) );
+	s_pIN_ClientLookEvent = reinterpret_cast< ClientLookEventFn >(
+		Sys_GetProcAddress( hClientDLL, "IN_ClientLookEvent" ) );
+	Android_Log( 4, "ClientDLL_Init: client loaded fClientLoaded=%d moveEvent=%d lookEvent=%d",
+		fClientLoaded ? 1 : 0, s_pIN_ClientMoveEvent ? 1 : 0, s_pIN_ClientLookEvent ? 1 : 0 );
+
 	HookServerMsg( "ScreenShake", &V_ScreenShake );
 	HookServerMsg( "ScreenFade", &V_ScreenFade );
 
 	
+	// Counter-Strike 1.6 client (cs16-client) expects the Xash3D render and
+	// mobility extension interfaces in addition to the classic engine funcs.
+	if( bCStrikeMod )
+		ClientDLL_CS16CompatInit( hClientDLL );
+
+	Android_Log( 4, "ClientDLL_Init: calling client Initialize" );
 	const int initResult = cl_funcs.pInitFunc( &cl_enginefuncs, CLDLL_INTERFACE_VERSION );
+	Android_Log( 4, "ClientDLL_Init: client Initialize returned %d", initResult );
 	if( !initResult )
 	{
 		Android_Log( 6, "STAGE 23 client.dll rejected engine interface version %d", CLDLL_INTERFACE_VERSION );
@@ -596,6 +624,12 @@ void ClientDLL_IN_ClientMoveEvent( float forwardmove, float sidemove )
 
 void ClientDLL_IN_ClientLookEvent( float relyaw, float relpitch )
 {
+	static int s_lookLog = 0;
+	if( s_lookLog < 5 )
+	{
+		s_lookLog++;
+		Android_Log( 4, "CS16_LOOK event yaw=%.3f pitch=%.3f ptr=%d", relyaw, relpitch, s_pIN_ClientLookEvent ? 1 : 0 );
+	}
 	if( fClientLoaded && s_pIN_ClientLookEvent )
 		s_pIN_ClientLookEvent( relyaw, relpitch );
 }

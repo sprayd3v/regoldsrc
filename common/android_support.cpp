@@ -23,6 +23,11 @@ std::mutex g_PlatformMutex;
 char g_GamePath[ 2048 ] = {};
 char g_FontPath[ 1024 ] = {};
 char g_BoldFontPath[ 1024 ] = {};
+char g_PlatformPath[ 1024 ] = {};
+char g_LaunchGame[ 64 ] = {};
+int g_RenderWidth = 0;
+int g_RenderHeight = 480;
+int g_StretchMode = 0;
 char g_NativeLibraryDir[ 2048 ] = {};
 char g_ConfigPath[ 2048 ] = {};
 char g_StartupCommands[ 4096 ] = {};
@@ -74,6 +79,66 @@ extern "C" const char* Android_GetBoldFontPath( void )
 	return g_BoldFontPath;
 }
 
+extern "C" void Android_SetPlatformPath( const char* path )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	CopyPath( g_PlatformPath, sizeof( g_PlatformPath ), path );
+}
+
+extern "C" const char* Android_GetPlatformPath( void )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	return g_PlatformPath;
+}
+
+extern "C" void Android_SetLaunchGame( const char* game )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	CopyPath( g_LaunchGame, sizeof( g_LaunchGame ), game );
+}
+
+extern "C" const char* Android_GetLaunchGame( void )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	return g_LaunchGame;
+}
+
+extern "C" void Android_SetRenderWidth( int width )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	g_RenderWidth = width;
+}
+
+extern "C" int Android_GetRenderWidth( void )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	return g_RenderWidth;
+}
+
+extern "C" void Android_SetRenderHeight( int height )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	g_RenderHeight = height;
+}
+
+extern "C" int Android_GetRenderHeight( void )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	return g_RenderHeight;
+}
+
+extern "C" void Android_SetStretchMode( int enabled )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	g_StretchMode = enabled;
+}
+
+extern "C" int Android_GetStretchMode( void )
+{
+	std::lock_guard< std::mutex > lock( g_PlatformMutex );
+	return g_StretchMode;
+}
+
 extern "C" void Android_SetNativeLibraryDir( const char* path )
 {
 	std::lock_guard< std::mutex > lock( g_PlatformMutex );
@@ -110,6 +175,13 @@ extern "C" const char* Android_GetStartupCommands( void )
 	return g_StartupCommands;
 }
 
+static bool g_CStrikeModuleMode = false;
+
+extern "C" void Android_SetCStrikeModuleMode( int enabled )
+{
+	g_CStrikeModuleMode = enabled != 0;
+}
+
 extern "C" const char* Android_ResolveModulePath( const char* path )
 {
 	if( !path || !*path )
@@ -127,11 +199,18 @@ extern "C" const char* Android_ResolveModulePath( const char* path )
 	const char* bundled = NULL;
 	if( !strcmp( file, "client.so" ) || !strcmp( file, "client.dll" ) )
 	{
-		bundled = "libclient.so";
+		bundled = g_CStrikeModuleMode ? "libcsclient.so" : "libclient.so";
 	}
 	else if( !strcmp( file, "hl.so" ) || !strcmp( file, "hl.dll" ) )
 	{
-		bundled = "libhl.so";
+		bundled = g_CStrikeModuleMode ? "libcs.so" : "libhl.so";
+	}
+	else if( !strcmp( file, "mp.so" ) || !strcmp( file, "mp.dll" ) ||
+		!strcmp( file, "cs.so" ) || !strcmp( file, "cs.dll" ) ||
+		!strcmp( file, "rg.so" ) || !strcmp( file, "rg.dll" ) ||
+		!strcmp( file, "cstrike.so" ) || !strcmp( file, "cstrike.dll" ) )
+	{
+		bundled = "libcs.so";
 	}
 
 	if( !bundled )

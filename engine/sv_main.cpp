@@ -1335,7 +1335,7 @@ void SV_WriteSpawn(sizebuf_t* msg)
 		InitEntityDLLFields(sv_player);
 
 		sv_player->v.colormap = NUM_FOR_EDICT(sv_player);
-		sv_player->v.netname = host_client->name - pr_strings;
+		sv_player->v.netname = AllocEngineString(host_client->name);
 
 		if (host_client->proxy)
 			sv_player->v.flags |= FL_PROXY;
@@ -5404,8 +5404,8 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 	else
 		sv.startspot[0] = 0;
 
-	pr_strings = gNullString;
-	gGlobalVariables.pStringBase = gNullString;
+	ED_ResetStringPool();
+	gGlobalVariables.pStringBase = pr_strings;
 
 	if (svs.maxclients == 1)
 		Cvar_SetValue(const_cast<char*>("sv_clienttrace"), 1.0);
@@ -5503,7 +5503,9 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 	sv.models[1] = sv.worldmodel;
 	SV_ClearWorld();
 	sv.model_precache_flags[1] |= RES_FATALIFMISSING;
-	sv.model_precache[1] = sv.modelname;
+	// Copy engine-owned model names into the string pool so 32-bit string_t
+	// offsets stay valid (and positive) on 64-bit targets.
+	sv.model_precache[1] = ED_NewString(sv.modelname);
 
 	sv.sound_precache[0] = pr_strings;
 	sv.model_precache[0] = pr_strings;
@@ -5511,7 +5513,7 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 
 	for (i = 1; i < sv.worldmodel->numsubmodels; i++)
 	{
-		sv.model_precache[i + 1] = localmodels[i];
+		sv.model_precache[i + 1] = ED_NewString(localmodels[i]);
 		sv.models[i + 1] = Mod_ForName(localmodels[i], FALSE, FALSE);
 		sv.model_precache_flags[i + 1] |= RES_FATALIFMISSING;
 	}
@@ -5520,7 +5522,7 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 
 	sv.edicts->free = FALSE;
 	sv.edicts->v.modelindex = 1;
-	sv.edicts->v.model = (size_t)sv.worldmodel - (size_t)pr_strings;
+	sv.edicts->v.model = static_cast<string_t>(sv.model_precache[1] - pr_strings);
 	sv.edicts->v.solid = SOLID_BSP;
 	sv.edicts->v.movetype = MOVETYPE_PUSH;
 
@@ -5530,8 +5532,8 @@ int SV_SpawnServer(qboolean bIsDemo, char* server, char* startspot)
 		gGlobalVariables.coop = coop.value;
 
 	gGlobalVariables.serverflags = svs.serverflags;
-	gGlobalVariables.mapname = (size_t)sv.name - (size_t)pr_strings;
-	gGlobalVariables.startspot = (size_t)sv.startspot - (size_t)pr_strings;
+	gGlobalVariables.mapname = AllocEngineString(sv.name);
+	gGlobalVariables.startspot = AllocEngineString(sv.startspot);
 	SV_SetMoveVars();
 	Android_Log( 4, "STAGE 21s3 SV_SpawnServer done" );
 

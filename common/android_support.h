@@ -16,6 +16,28 @@ const char* Android_GetFontPath( void );
 void Android_SetBoldFontPath( const char* path );
 const char* Android_GetBoldFontPath( void );
 
+// Bundled fallback platform directory (extracted from APK assets) that is added
+// to the PLATFORM search path so VGUI icons and localization files exist even
+// when the selected game folder has no "platform" directory.
+void Android_SetPlatformPath( const char* path );
+const char* Android_GetPlatformPath( void );
+
+// Launcher-selected game directory ("valve" or "cstrike"). Empty lets the
+// engine auto-detect cstrike/ then valve/.
+void Android_SetLaunchGame( const char* game );
+const char* Android_GetLaunchGame( void );
+
+// Internal Android render-target settings from the launcher.
+// renderHeight <= 0 means "native" (no scaled FBO). stretch == 0 keeps the
+// display aspect ratio; stretch == 1 renders at renderWidth x renderHeight and
+// stretches the result across the full screen (classic CS stretched mode).
+void Android_SetRenderWidth( int width );
+int Android_GetRenderWidth( void );
+void Android_SetRenderHeight( int height );
+int Android_GetRenderHeight( void );
+void Android_SetStretchMode( int enabled );
+int Android_GetStretchMode( void );
+
 // ApplicationInfo.nativeLibraryDir. GoldSrc modules are shipped inside the APK
 // because external storage is mounted noexec on modern Android versions.
 void Android_SetNativeLibraryDir( const char* path );
@@ -34,6 +56,9 @@ const char* Android_GetStartupCommands( void );
 
 // Rewrites GoldSrc module names (cl_dlls/client.so, dlls/hl.so, ...) to the
 // bundled arm64 libraries in nativeLibraryDir. Other names are returned as-is.
+// When the active game directory is cstrike/czero, client modules resolve to
+// libcsclient.so (cs16-client) and server modules to libcs.so (CS game DLL).
+void Android_SetCStrikeModuleMode( int enabled );
 const char* Android_ResolveModulePath( const char* path );
 
 // Writes a line to logcat with the "regoldsrc" tag. Safe from any thread.

@@ -49,6 +49,14 @@ cvar_t* hudRegisterVariable( char* szName, char* szValue, int flags )
 {
 	RecEnghudRegisterVariable( szName, szValue, flags );
 
+	// If the cvar already exists (e.g. created by an earlier client module
+	// instance or a loaded config), return the live cvar. Allocating a fresh
+	// cvar_t here and failing Cvar_RegisterVariable left callers with a struct
+	// whose value was never parsed from szValue (always 0.0).
+	cvar_t* existing = Cvar_FindVar( szName );
+	if( existing )
+		return existing;
+
 	cvar_t* cv = reinterpret_cast<cvar_t*>( Z_Malloc( sizeof( cvar_t ) ) );
 	cv->name = szName;
 	cv->string = szValue;

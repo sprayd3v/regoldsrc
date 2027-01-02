@@ -9,6 +9,7 @@
 #include "modinfo.h"
 #include "delta.h"
 #include "sv_main.h"
+#include "xash49.h"
 
 char gpszProductString[ 32 ] = {};
 char gpszVersionString[ 32 ] = {};
@@ -27,6 +28,11 @@ void SZ_Alloc( const char* name, sizebuf_t* buf, int startsize )
 
 void SZ_Clear( sizebuf_t* buf )
 {
+	if( X49_IsNetchanBuf( buf ) )
+	{
+		X49_OutClear();
+		return;
+	}
 	buf->cursize = 0;
 	buf->flags &= ~FSB_OVERFLOWED;
 }
@@ -81,6 +87,11 @@ void* SZ_GetSpace( sizebuf_t* buf, int length )
 
 void SZ_Write( sizebuf_t* buf, const void* data, int length )
 {
+	if( X49_IsNetchanBuf( buf ) )
+	{
+		X49_OutWriteBytes( data, length );
+		return;
+	}
 	byte* pSpace = reinterpret_cast<byte*>( SZ_GetSpace( buf, length ) );
 
 	if( buf->flags & FSB_OVERFLOWED )
@@ -91,6 +102,11 @@ void SZ_Write( sizebuf_t* buf, const void* data, int length )
 
 void SZ_Print( sizebuf_t* buf, const char* data )
 {
+	if( X49_IsNetchanBuf( buf ) )
+	{
+		X49_OutWritePrint( data );
+		return;
+	}
 	const int len = Q_strlen( (char*)data ) + 1;
 
 	// byte* cast to keep VC++ happy
@@ -1433,7 +1449,10 @@ unsigned int COM_GetApproxWavePlayLength( const char* filepath )
 		filelength = FS_Size(hFile);
 
 		if (filelength <= WAVE_HEADER_LENGTH)
+		{
+			FS_Close(hFile);
 			return 0;
+		}
 
 		FS_Read(buf, WAVE_HEADER_LENGTH, 1, hFile);
 		FS_Close(hFile);
@@ -1445,6 +1464,9 @@ unsigned int COM_GetApproxWavePlayLength( const char* filepath )
 			Q_memcpy(&format, &buf[12], sizeof(FormatChunk));
 
 			filelength -= WAVE_HEADER_LENGTH;
+
+			if (format.dwAvgBytesPerSec == 0)
+				return 0;
 
 			if (format.dwAvgBytesPerSec > 999)
 			{
@@ -2085,6 +2107,11 @@ Handles byte ordering and avoids alignment errors
 
 void MSG_WriteChar( sizebuf_t *sb, int c )
 {
+	if( X49_IsNetchanBuf( sb ) )
+	{
+		X49_OutWriteUBits( (uint32)( c & 0xFF ), 8 );
+		return;
+	}
 	byte    *buf;
 
 #ifdef PARANOID
@@ -2098,6 +2125,11 @@ void MSG_WriteChar( sizebuf_t *sb, int c )
 
 void MSG_WriteByte( sizebuf_t *sb, int c )
 {
+	if( X49_IsNetchanBuf( sb ) )
+	{
+		X49_OutWriteUBits( (uint32)( c & 0xFF ), 8 );
+		return;
+	}
 	byte    *buf;
 
 #ifdef PARANOID
@@ -2111,6 +2143,11 @@ void MSG_WriteByte( sizebuf_t *sb, int c )
 
 void MSG_WriteShort( sizebuf_t *sb, int c )
 {
+	if( X49_IsNetchanBuf( sb ) )
+	{
+		X49_OutWriteUBits( (uint32)( c & 0xFFFF ), 16 );
+		return;
+	}
 	byte    *buf;
 
 #ifdef PARANOID
@@ -2125,6 +2162,11 @@ void MSG_WriteShort( sizebuf_t *sb, int c )
 
 void MSG_WriteWord(sizebuf_t* sb, int c)
 {
+	if( X49_IsNetchanBuf( sb ) )
+	{
+		X49_OutWriteUBits( (uint32)( c & 0xFFFF ), 16 );
+		return;
+	}
 	byte* buf;
 
 #ifdef PARANOID
@@ -2139,6 +2181,11 @@ void MSG_WriteWord(sizebuf_t* sb, int c)
 
 void MSG_WriteLong( sizebuf_t *sb, int c )
 {
+	if( X49_IsNetchanBuf( sb ) )
+	{
+		X49_OutWriteUBits( (uint32)c, 32 );
+		return;
+	}
 	byte    *buf;
 
 	buf = reinterpret_cast<byte*>( SZ_GetSpace( sb, 4 ) );
@@ -2249,6 +2296,9 @@ int MSG_ReadChar()
 {
 	int     c;
 
+	if( X49_ReadActive() )
+		return (signed char)X49_ReadUBits( 8 );
+
 	if( msg_readcount + 1 > net_message.cursize )
 	{
 		msg_badread = true;
@@ -2265,6 +2315,9 @@ int MSG_ReadByte()
 {
 	int     c;
 
+	if( X49_ReadActive() )
+		return (int)( X49_ReadUBits( 8 ) & 0xFF );
+
 	if( msg_readcount + 1 > net_message.cursize )
 	{
 		msg_badread = true;
@@ -2280,6 +2333,9 @@ int MSG_ReadByte()
 int MSG_ReadShort()
 {
 	int     c;
+
+	if( X49_ReadActive() )
+		return (int16)( X49_ReadUBits( 16 ) & 0xFFFF );
 
 	if( msg_readcount + 2 > net_message.cursize )
 	{
@@ -2299,6 +2355,9 @@ int MSG_ReadWord()
 {
 	int     c;
 
+	if( X49_ReadActive() )
+		return (int)( X49_ReadUBits( 16 ) & 0xFFFF );
+
 	if (msg_readcount + 2 > net_message.cursize)
 	{
 		msg_badread = true;
@@ -2316,6 +2375,9 @@ int MSG_ReadWord()
 int MSG_ReadLong()
 {
 	int     c;
+
+	if( X49_ReadActive() )
+		return (int)X49_ReadUBits( 32 );
 
 	if( msg_readcount + 4 > net_message.cursize )
 	{
@@ -2341,6 +2403,12 @@ float MSG_ReadFloat()
 		float   f;
 		int     l;
 	} dat;
+
+	if( X49_ReadActive() )
+	{
+		dat.l = (int)X49_ReadUBits( 32 );
+		return dat.f;
+	}
 
 	dat.b[ 0 ] = net_message.data[ msg_readcount ];
 	dat.b[ 1 ] = net_message.data[ msg_readcount + 1 ];
@@ -2411,6 +2479,16 @@ float MSG_ReadAngle()
 
 int MSG_ReadBuf(int iSize, void *pbuf)
 {
+	if( X49_ReadActive() )
+	{
+		if( X49_ReadLeft() < iSize * 8 )
+		{
+			msg_badread = 1;
+			return -1;
+		}
+		X49_ReadBytes( pbuf, iSize );
+		return 1;
+	}
 	if (msg_readcount + iSize <= net_message.cursize)
 	{
 		Q_memcpy(pbuf, &net_message.data[msg_readcount], iSize);
@@ -2596,6 +2674,9 @@ int MSG_CurrentBit(void)
 {
 	int nbits;
 
+	if( X49_ReadActive() )
+		return X49_ReadPos();
+
 	if (bfread.pbuf)
 	{
 		nbits = bfread.nCurInputBit + 8 * bfread.nBytesRead;
@@ -2609,11 +2690,15 @@ int MSG_CurrentBit(void)
 
 qboolean MSG_IsBitReading(void)
 {
+	if( X49_ReadActive() )
+		return true;
 	return bfread.pbuf != 0;
 }
 
 void MSG_StartBitReading(sizebuf_t *buf)
 {
+	if( X49_ReadActive() )
+		return;
 	bfread.nCurInputBit = 0;
 	bfread.nBytesRead = 0;
 	bfread.nBitFieldReadStartByte = msg_readcount;
@@ -2629,6 +2714,8 @@ void MSG_StartBitReading(sizebuf_t *buf)
 
 void MSG_EndBitReading(sizebuf_t *buf)
 {
+	if( X49_ReadActive() )
+		return;
 	if (bfread.nMsgReadCount > buf->cursize)
 	{
 		msg_badread = 1;
@@ -2645,6 +2732,9 @@ void MSG_EndBitReading(sizebuf_t *buf)
 int MSG_ReadOneBit(void)
 {
 	int nValue;
+
+	if( X49_ReadActive() )
+		return X49_ReadOneBit();
 
 	if (msg_badread)
 	{
@@ -2678,6 +2768,9 @@ int MSG_ReadOneBit(void)
 uint32 MSG_ReadBits(int numbits)
 {
 	uint32 result;
+
+	if( X49_ReadActive() )
+		return X49_ReadUBits( numbits );
 
 	if (msg_badread)
 	{
@@ -2737,6 +2830,9 @@ uint32 MSG_ReadBits(int numbits)
 
 uint32 MSG_PeekBits(int numbits)
 {
+	if( X49_ReadActive() )
+		return X49_PeekUBits( numbits );
+
 	bf_read_t savebf = bfread;
 	uint32 r = MSG_ReadBits(numbits);
 	bfread = savebf;
@@ -2746,6 +2842,9 @@ uint32 MSG_PeekBits(int numbits)
 
 int MSG_ReadSBits(int numbits)
 {
+	if( X49_ReadActive() )
+		return X49_ReadSBits( numbits );
+
 	int nSignBit = MSG_ReadOneBit();
 	int result = MSG_ReadBits(numbits - 1);
 

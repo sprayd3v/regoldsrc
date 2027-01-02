@@ -160,7 +160,9 @@ void PF_setmodel_I(edict_t* e, const char* m)
 	if (!*check)
 		Host_Error("no precache: %s\n", m);
 
-	e->v.model = m - pr_strings;
+	// Use the interned precache string (always inside the engine string pool)
+	// rather than the caller's pointer, which may live below the pool on 64-bit.
+	e->v.model = static_cast<string_t>(*check - pr_strings);
 	e->v.modelindex = i; // SV_ModelIndex(m);
 
 	mod = sv.models[(int)e->v.modelindex];  // Mod_ForName(m, TRUE);
@@ -1039,7 +1041,9 @@ int PF_precache_sound_I(char* s)
 		{
 			if (!sv.sound_precache[i])
 			{
-				sv.sound_precache[i] = s;
+				// Intern into the engine string pool so string_t offsets
+				// (pointer - pr_strings) stay valid on 64-bit targets.
+				sv.sound_precache[i] = ED_NewString(s);
 
 				return i;
 			}
@@ -1353,7 +1357,7 @@ int PF_precache_model_I(char* s)
 		{
 			if (!sv.model_precache[i])
 			{
-				sv.model_precache[i] = s;
+				sv.model_precache[i] = ED_NewString(s);
 
 				sv.models[i] = Mod_ForName(s, TRUE, TRUE);
 
@@ -1398,7 +1402,7 @@ int PF_precache_generic_I(char* s)
 		{
 			if (!sv.generic_precache[i])
 			{
-				sv.generic_precache[i] = (char*)s;
+				sv.generic_precache[i] = ED_NewString(s);
 				return i;
 			}
 
@@ -1834,7 +1838,7 @@ edict_t* PF_CreateFakeClient_I(const char* netname)
 	fakeclient->userid = g_userid++;
 	fakeclient->uploading = FALSE;
 	fakeclient->edict = ent;
-	ent->v.netname = (size_t)fakeclient->name - (size_t)pr_strings;
+	ent->v.netname = AllocEngineString(fakeclient->name);
 	ent->v.pContainingEntity = ent;
 	ent->v.flags = FL_FAKECLIENT | FL_CLIENT;
 

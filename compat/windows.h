@@ -329,6 +329,12 @@ static inline BOOL EqualRect(const RECT* a, const RECT* b)
 // DIB structures needed by the software BMP writers (gl_vidnt.cpp etc.).
 // vgui_int.cpp defines its own equivalents, and that file skips them on
 // Android so these are the ones actually compiled in.
+// Windows packs BITMAPFILEHEADER to 2-byte alignment (14 bytes total). Without
+// this, the compiler inserted padding before bfSize and bfOffBits, making
+// sizeof(BITMAPFILEHEADER) == 20 and breaking every 8-bit BMP loader on
+// Android (VGUI "invalid BMP" / "could not load" errors for model and logo
+// remap textures).
+#pragma pack( push, 2 )
 typedef struct BITMAPFILEHEADER_s
 {
 	WORD  bfType;
@@ -366,6 +372,7 @@ typedef struct BITMAPINFO_s
 	BITMAPINFOHEADER bmiHeader;
 	RGBQUAD bmiColors[1];
 } BITMAPINFO;
+#pragma pack( pop )
 
 #define BI_RGB       0
 #define BI_BITFIELDS 3

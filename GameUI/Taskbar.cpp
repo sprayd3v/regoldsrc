@@ -544,6 +544,10 @@ void CTaskbar::OnCommand( const char* command )
 	{
 		OnOpenOptionsDialog();
 	}
+	else if( !stricmp( command, "OpenConsole" ) )
+	{
+		engine->pfnClientCmd( const_cast<char*>( "toggleconsole\n" ) );
+	}
 	else if( !stricmp( command, "OpenServerBrowser" ) )
 	{
 		engine->pfnClientCmd( "xash_serverbrowser\n" );
@@ -974,6 +978,27 @@ void CTaskbar::CreateGameMenu()
 
 	if( pKV->LoadFromFile( vgui2::filesystem(), "resource/GameMenu.res" ) )
 	{
+		// Make sure the main menu always exposes the developer console, even
+		// when the selected game folder ships an older GameMenu.res without it.
+		bool bHasConsoleEntry = false;
+		for( auto pSubKey = pKV->GetFirstSubKey(); pSubKey; pSubKey = pSubKey->GetNextKey() )
+		{
+			if( !stricmp( pSubKey->GetString( "command", "" ), "OpenConsole" ) ||
+				!stricmp( pSubKey->GetString( "command", "" ), "toggleconsole" ) )
+			{
+				bHasConsoleEntry = true;
+				break;
+			}
+		}
+
+		if( !bHasConsoleEntry )
+		{
+			auto pConsoleKey = new KeyValues( "Console" );
+			pConsoleKey->SetString( "label", "Console" );
+			pConsoleKey->SetString( "command", "OpenConsole" );
+			pKV->AddSubKey( pConsoleKey );
+		}
+
 		m_pGameMenu = RecursiveLoadGameMenu( pKV );
 		//TODO: shouldn't be inside the if statement - Solokiller
 		pKV->deleteThis();

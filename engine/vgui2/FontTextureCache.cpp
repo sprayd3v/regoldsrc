@@ -67,27 +67,52 @@ bool CFontTextureCache::AllocatePageForChar( int charWide, int charTall, int& pa
 	if( charWide <= 0 || iHeight <= 0 || charWide > 256 || iHeight > 256 )
 		return false;
 
+	// Reuse any existing page of the same height class that still has room.
+	// The previous code only looked at the most recently allocated page, so
+	// alternating between font heights (as the Options dialog does) allocated
+	// a brand new 256x256 texture for almost every glyph. That burned GPU
+	// memory and uploaded hundreds of textures on the first menu frame.
 	page_t* pPage = nullptr;
+	int foundPageIndex = -1;
 
-	if( pageIndex >= 0 && pageIndex < m_PageList.Count() )
-		pPage = &m_PageList[ pageIndex ];
-
-	if( !pPage || pPage->fontHeight != iHeight )
+	for( int i = 0; i < m_PageList.Count(); ++i )
 	{
-		pageIndex = m_PageList.AddToTail();
+		page_t& candidate = m_PageList[ i ];
+		if( candidate.fontHeight != iHeight )
+			continue;
 
-		pPage = &m_PageList[ pageIndex ];
+		int nextX = candidate.nextX;
+		int nextY = candidate.nextY;
+
+		if( nextX + charWide > candidate.wide )
+		{
+			nextX = 0;
+			nextY += candidate.fontHeight;
+		}
+
+		if( nextY + iHeight > candidate.tall )
+			continue;
+
+		candidate.nextX = nextX + charWide;
+		candidate.nextY = nextY;
+		pPage = &candidate;
+		foundPageIndex = i;
+		break;
+	}
+
+	if( !pPage )
+	{
+		foundPageIndex = m_PageList.AddToTail();
+		pPage = &m_PageList[ foundPageIndex ];
 
 		pPage->textureID = staticSurface->CreateNewTextureID();
-
 		pPage->fontHeight = iHeight;
 		pPage->wide = 256;
 		pPage->tall = 256;
-		pPage->nextX = 0;
+		pPage->nextX = charWide;
 		pPage->nextY = 0;
 
-		byte rgba[ 512 * 512 ];
-
+		byte rgba[ 256 * 256 * 4 ];
 		memset( rgba, 0, sizeof( rgba ) );
 
 		staticSurface->DrawSetTextureRGBAWithAlphaChannel(
@@ -98,47 +123,13 @@ bool CFontTextureCache::AllocatePageForChar( int charWide, int charTall, int& pa
 		);
 	}
 
-	// Wrap to the next row when this glyph does not fit. The original code
-	// compared X against "tall" and only allocated a new page when BOTH row
-	// and column were full, which could upload a glyph past the atlas edge.
-	if( pPage->nextX + charWide > pPage->wide )
-	{
-		pPage->nextX = 0;
-		pPage->nextY += pPage->fontHeight;
-	}
-
-	if( pPage->nextY + iHeight > pPage->tall )
-	{
-		pageIndex = m_PageList.AddToTail();
-
-		pPage = &m_PageList[ pageIndex ];
-
-		pPage->textureID = staticSurface->CreateNewTextureID();
-
-		pPage->fontHeight = iHeight;
-		pPage->wide = 256;
-		pPage->tall = 256;
-		pPage->nextX = 0;
-		pPage->nextY = 0;
-
-		byte rgba[ 512 * 512 ];
-
-		memset( rgba, 0, sizeof( rgba ) );
-
-		staticSurface->DrawSetTextureRGBAWithAlphaChannel(
-			pPage->textureID,
-			rgba,
-			pPage->wide, pPage->tall,
-			false
-		);
-	}
-
-	drawX = pPage->nextX;
+	pageIndex = foundPageIndex;
+	// The cursor always advances by charWide, so the allocated X is the
+	// updated cursor minus charWide (works for both fresh and wrapped rows).
+	drawX = pPage->nextX - charWide;
 	drawY = pPage->nextY;
 	twide = pPage->wide;
 	ttall = pPage->tall;
-
-	pPage->nextX += charWide;
 
 	return true;
 }

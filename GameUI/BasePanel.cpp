@@ -60,21 +60,11 @@ void CBasePanel::PaintBackground()
 			m_eBackgroundState == BACKGROUND_CAREERLOAD ? 1 : 0 );
 	}
 
-#ifdef __ANDROID__
-	// A dark, non-black base layer is painted first on Android. It survives
-	// every state below, including the in-game overlay and black states.
-	DrawFallbackBackground( swide, stall );
-#endif
-
 	if( bInGameOverlay )
 	{
-#ifdef __ANDROID__
-		// The old 50% black overlay made the screen look pitch black over an
-		// uninitialized/loading scene. Keep only a light dim.
-		vgui2::surface()->DrawSetColor( 0, 0, 0, 64 );
-#else
+		// Keep the exact PC overlay dim; the 3D world remains visible behind
+		// the translucent menu just like on desktop GoldSrc.
 		vgui2::surface()->DrawSetColor( 0, 0, 0, 128 );
-#endif
 		vgui2::surface()->DrawFilledRect( 0, 0, swide, stall );
 		return;
 	}
@@ -83,12 +73,8 @@ void CBasePanel::PaintBackground()
 	{
 	case BACKGROUND_BLACK:
 	case BACKGROUND_CAREERLOAD:
-#ifdef __ANDROID__
-		DrawFallbackBackground( swide, stall );
-#else
 		vgui2::surface()->DrawSetColor( 0, 0, 0, 255 );
 		vgui2::surface()->DrawFilledRect( 0, 0, swide, stall );
-#endif
 		break;
 
 	case BACKGROUND_DESKTOPIMAGE:

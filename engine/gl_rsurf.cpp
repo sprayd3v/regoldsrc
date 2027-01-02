@@ -2292,6 +2292,22 @@ void R_DecalRemoveWithFlag( int flags )
 	}
 }
 
+// Used by the cs16-client render API compatibility layer.
+void R_ClearAllDecals( qboolean includePermanent )
+{
+	for( int i = 0; i < MAX_DECALS; i++ )
+	{
+		decal_t* pDecal = &gDecalPool[i];
+		if( !pDecal->texture )
+			continue;
+		if( includePermanent || !( pDecal->flags & FDECAL_PERMANENT ) )
+		{
+			R_DecalUnlink( pDecal );
+			Q_memset( pDecal, 0, sizeof( decal_t ) );
+		}
+	}
+}
+
 // iterate over all surfaces on a node, looking for surfaces to decal
 void R_DecalNode( mnode_t* node, float flScale )
 {

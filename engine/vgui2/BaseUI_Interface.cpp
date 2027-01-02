@@ -445,6 +445,10 @@ void CBaseUI::HideGameUI()
 
 	if( vgui2::input()->IsMouseDown( vgui2::MOUSE_LEFT ) )
 		m_bHidingGameUI = true;
+
+	// Refresh cursor visibility / release mouse capture for the game UI. Without
+	// this the OS cursor stayed hidden after ESC when playing on desktop.
+	g_BaseUISurface.CalculateMouseVisible();
 }
 
 void CBaseUI::ActivateGameUI()
@@ -463,6 +467,9 @@ void CBaseUI::ActivateGameUI()
 
 	if( m_bConsoleShowing )
 		staticGameConsole->Activate();
+
+	// Show and unlock the mouse cursor while the game UI is active.
+	g_BaseUISurface.CalculateMouseVisible();
 }
 
 void CBaseUI::HideConsole()

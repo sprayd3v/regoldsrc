@@ -252,21 +252,12 @@ void CScheme::LoadFonts()
 
 				auto hFont = vgui2::g_pSurface->CreateFont();
 
-				for( auto pGlyph = pKV->GetFirstSubKey();
-					 pGlyph;
-					 pGlyph = pGlyph->GetNextKey() )
+				int matchedGlyphs = 0;
+
+				auto addGlyph = [&]( KeyValues* pGlyph )
 				{
 					int fontYResMin = 0, fontYResMax = 0;
 					sscanf( pGlyph->GetString( "yres", "" ), "%d %d", &fontYResMin, &fontYResMax );
-
-					if( fontYResMin )
-					{
-						if( !fontYResMax )
-							fontYResMax = fontYResMin;
-
-						if( fontYResMin > screenTall || screenTall > fontYResMax )
-							continue;
-					}
 
 					int flags = 0;
 
@@ -319,6 +310,69 @@ void CScheme::LoadFonts()
 
 					strncpy( alias._fontName, pszMungedName, ARRAYSIZE( alias._fontName ) );
 					alias._font = hFont;
+					matchedGlyphs++;
+				};
+
+				for( auto pGlyph = pKV->GetFirstSubKey();
+					 pGlyph;
+					 pGlyph = pGlyph->GetNextKey() )
+				{
+					int fontYResMin = 0, fontYResMax = 0;
+					sscanf( pGlyph->GetString( "yres", "" ), "%d %d", &fontYResMin, &fontYResMax );
+
+					if( fontYResMin )
+					{
+						if( !fontYResMax )
+							fontYResMax = fontYResMin;
+
+						if( fontYResMin > screenTall || screenTall > fontYResMax )
+							continue;
+					}
+
+					addGlyph( pGlyph );
+				}
+
+				// The scheme's yres steps assume a 480p-or-taller display. On
+				// Android the scaled FBO can be 461 px tall (20:9 phone at 1024
+				// wide), so every "480 599" entry was skipped and the standard
+				// UI fonts ended up with no glyph sets. Fall back to the yres
+				// range nearest to the actual screen height instead of leaving
+				// the font invalid.
+				if( matchedGlyphs == 0 )
+				{
+					KeyValues* pBestGlyph = nullptr;
+					int bestDistance = 0x7fffffff;
+
+					for( auto pGlyph = pKV->GetFirstSubKey();
+						 pGlyph;
+						 pGlyph = pGlyph->GetNextKey() )
+					{
+						int fontYResMin = 0, fontYResMax = 0;
+						sscanf( pGlyph->GetString( "yres", "" ), "%d %d", &fontYResMin, &fontYResMax );
+
+						if( !fontYResMin )
+							continue;
+						if( !fontYResMax )
+							fontYResMax = fontYResMin;
+
+						int distance = 0;
+						if( screenTall < fontYResMin )
+							distance = fontYResMin - screenTall;
+						else if( screenTall > fontYResMax )
+							distance = screenTall - fontYResMax;
+
+						if( distance < bestDistance )
+						{
+							bestDistance = distance;
+							pBestGlyph = pGlyph;
+						}
+					}
+
+					if( !pBestGlyph )
+						pBestGlyph = pKV->GetFirstSubKey();
+
+					if( pBestGlyph )
+						addGlyph( pBestGlyph );
 				}
 			}
 		}

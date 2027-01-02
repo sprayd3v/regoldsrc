@@ -6,7 +6,7 @@
 #include "world.h"
 #include "../common/android_support.h"
 
-int SuckOutClassname(char* szInputStream, edict_t* pEdict);
+int SuckOutClassname(char* szInputStream, edict_t* pEdict, char* pszOutName, int outSize);
 
 void ED_ClearEdict(edict_t* e)
 {
@@ -105,12 +105,52 @@ void ED_Count(void)
 	Con_Printf(const_cast<char*>("step      :%3i\n"), step);
 }
 
+// GoldSrc string_t values are 32-bit offsets from pr_strings.  On 64-bit
+// Android the hunk allocation can live more than 2 GB away from the old
+// read-only empty-string base, so the truncated pointer difference no longer
+// round-trips through (pr_strings + offset).  Keep every engine-allocated
+// string in one contiguous arena inside this module instead; all offsets then
+// stay small and remain valid after pointer arithmetic on arm64.
+#if defined(__LP64__) || defined(_WIN64)
+static char s_engineStringPool[32 * 1024 * 1024];
+#else
+static char s_engineStringPool[8 * 1024 * 1024];
+#endif
+static size_t s_engineStringPoolUsed = 1; // offset 0 is always ""
+static bool s_engineStringPoolInitialized = false;
+
+void ED_ResetStringPool(void)
+{
+	if (s_engineStringPoolInitialized)
+	{
+		// Keep the pool append-only: strings allocated by the game DLL during
+		// GiveFnptrsToDll/GameInit must stay valid across map loads.
+		return;
+	}
+	s_engineStringPool[0] = 0;
+	s_engineStringPoolUsed = 1;
+	pr_strings = s_engineStringPool;
+	s_engineStringPoolInitialized = true;
+}
+
 char* ED_NewString(const char* string)
 {
-	char* new_s;
+	if (!s_engineStringPoolInitialized)
+		ED_ResetStringPool();
+
+	if (!string)
+		string = "";
 
 	int l = Q_strlen(string);
-	new_s = (char*)Hunk_Alloc(l + 1);
+
+	if (s_engineStringPoolUsed + (size_t)l + 1 > sizeof(s_engineStringPool))
+	{
+		Sys_Error(__FUNCTION__ ": engine string pool exhausted (%u bytes)", (unsigned)sizeof(s_engineStringPool));
+		return s_engineStringPool + s_engineStringPoolUsed;
+	}
+
+	char* new_s = s_engineStringPool + s_engineStringPoolUsed;
+	s_engineStringPoolUsed += (size_t)l + 1;
 	char* new_p = new_s;
 
 	for (int i = 0; i < l; i++, new_p++)
@@ -128,7 +168,7 @@ char* ED_NewString(const char* string)
 			*new_p = string[i];
 		}
 	}
-	// *new_p = 0;
+	*new_p = 0;
 
 	return new_s;
 }
@@ -140,6 +180,7 @@ char* ED_ParseEdict(char* data, edict_t* ent)
 	int n;
 	ENTITYINIT pEntityInit;
 	char* className;
+	char classnameBuf[256];
 	KeyValueData kvd;
 
 	if (ent != sv.edicts)
@@ -147,9 +188,26 @@ char* ED_ParseEdict(char* data, edict_t* ent)
 
 	InitEntityDLLFields(ent);
 
-	if (SuckOutClassname(data, ent))
+	classnameBuf[0] = 0;
+	if (SuckOutClassname(data, ent, classnameBuf, sizeof(classnameBuf)))
 	{
-		className = (char*)(pr_strings + ent->v.classname);
+		// Validate/repair ent->v.classname so it is always a valid 32-bit
+		// offset into the engine string pool, then use the parsed token
+		// directly for entity lookup.
+		int classOff = (int)ent->v.classname;
+		bool validOff = classOff > 0 && classOff < (int)sizeof(s_engineStringPool);
+		if (validOff && !Q_strcmp(pr_strings + classOff, classnameBuf))
+		{
+			className = (char*)(pr_strings + classOff);
+		}
+		else
+		{
+			Android_Log(6, "ED_ParseEdict: repaired classname '%s' (was off=%d pr=%p pool=%p ent=%d)",
+				classnameBuf, classOff, (void*)pr_strings, (void*)s_engineStringPool,
+				(int)(ent - sv.edicts));
+			ent->v.classname = AllocEngineString(classnameBuf);
+			className = classnameBuf;
+		}
 
 		pEntityInit = GetEntityInit(className);
 		if (pEntityInit)
@@ -341,10 +399,13 @@ int NUM_FOR_EDICT(const edict_t *e)
 	return b;
 }
 
-int SuckOutClassname(char* szInputStream, edict_t* pEdict)
+int SuckOutClassname(char* szInputStream, edict_t* pEdict, char* pszOutName, int outSize)
 {
 	char szKeyName[256];
 	KeyValueData kvd;
+
+	if (pszOutName && outSize > 0)
+		pszOutName[0] = 0;
 
 	// key
 	szInputStream = COM_Parse(szInputStream);
@@ -362,6 +423,12 @@ int SuckOutClassname(char* szInputStream, edict_t* pEdict)
 
 		if (!szInputStream || !Q_strcmp(szKeyName, "classname"))
 		{
+			if (pszOutName && outSize > 0)
+			{
+				Q_strncpy(pszOutName, com_token, outSize - 1);
+				pszOutName[outSize - 1] = 0;
+			}
+
 			kvd.szClassName = NULL;
 			kvd.szKeyName = szKeyName;
 			kvd.szValue = com_token;
@@ -547,9 +614,16 @@ void CVarRegister(cvar_t *pCvar)
 
 string_t AllocEngineString(const char *szValue)
 {
-	// On arm64 this difference is 64-bit; truncating it to int made every
-	// entity classname point into random memory during map spawn.
-	return static_cast<string_t>( ED_NewString( szValue ) - pr_strings );
+	string_t off = static_cast<string_t>( ED_NewString( szValue ) - pr_strings );
+	static int dbgAlloc = 0;
+	if( dbgAlloc < 12 )
+	{
+		dbgAlloc++;
+		Android_Log(4, "AllocEngineString('%s') -> off=%u pr_strings=%p pool=%p used=%u",
+			szValue ? szValue : "(null)", (unsigned)off, (void*)pr_strings, (void*)s_engineStringPool,
+			(unsigned)s_engineStringPoolUsed);
+	}
+	return off;
 }
 
 void SaveSpawnParms(edict_t *pEdict)

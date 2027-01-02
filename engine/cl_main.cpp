@@ -43,6 +43,7 @@
 #include "net_api_int.h"
 #include "cl_pred.h"
 #include "sv_main.h"
+#include "xash49.h"
 #include "cl_pmove.h"
 #include "cl_parsefn.h"
 #include "cl_ents.h"
@@ -102,13 +103,14 @@ cvar_t fs_startup_timings = { const_cast<char*>("fs_startup_timings"), const_cas
 
 cvar_t cl_mousegrab = { const_cast<char*>("cl_mousegrab"), const_cast<char*>("1"), FCVAR_ARCHIVE };
 cvar_t m_rawinput = { const_cast<char*>("m_rawinput"), const_cast<char*>("1"), FCVAR_ARCHIVE };
-cvar_t rate = { const_cast<char*>("rate"), const_cast<char*>("30000"), FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_PRIVILEGED };
+cvar_t rate = { const_cast<char*>("rate"), const_cast<char*>("25000"), FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_PRIVILEGED };
 cvar_t fs_perf_warnings = { const_cast<char*>("fs_perf_warnings"), const_cast<char*>("0") };
 cvar_t cl_lw = { const_cast<char*>("cl_lw"), const_cast<char*>("1"), FCVAR_ARCHIVE | FCVAR_USERINFO };
 cvar_t cl_lc = { const_cast<char*>("cl_lc"), const_cast<char*>("1"), FCVAR_ARCHIVE | FCVAR_USERINFO };
+cvar_t cl_nopred = { const_cast<char*>("cl_nopred"), const_cast<char*>("0"), FCVAR_ARCHIVE | FCVAR_USERINFO };
 
-cvar_t cl_updaterate = { const_cast<char*>("cl_updaterate"), const_cast<char*>("60"), FCVAR_ARCHIVE | FCVAR_USERINFO };
-cvar_t cl_cmdrate = { const_cast<char*>("cl_cmdrate"), const_cast<char*>("60"), FCVAR_ARCHIVE | FCVAR_USERINFO };
+cvar_t cl_updaterate = { const_cast<char*>("cl_updaterate"), const_cast<char*>("20"), FCVAR_ARCHIVE | FCVAR_USERINFO };
+cvar_t cl_cmdrate = { const_cast<char*>("cl_cmdrate"), const_cast<char*>("60"), FCVAR_ARCHIVE };
 //cvar_t rate = { "rate", "24123", FCVAR_ARCHIVE | FCVAR_USERINFO };
 
 cvar_t cl_name = { const_cast<char*>("name"), const_cast<char*>("unnamed"), FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_PRINTABLEONLY | FCVAR_NOEXTRAWHITEPACE };
@@ -140,7 +142,7 @@ cvar_t cl_timeout = { const_cast<char*>("cl_timeout"), const_cast<char*>("60"), 
 cvar_t cl_resend = { const_cast<char*>("cl_resend"), const_cast<char*>("6.0") };
 cvar_t cl_idealpitchscale = { const_cast<char*>("cl_idealpitchscale"), const_cast<char*>("0.8"), FCVAR_ARCHIVE };
 cvar_t cl_showevents = { const_cast<char*>("cl_showevents"), const_cast<char*>("0") };
-cvar_t cl_dlmax = { const_cast<char*>("cl_dlmax"), const_cast<char*>("512"), FCVAR_ARCHIVE | FCVAR_USERINFO };
+cvar_t cl_dlmax = { const_cast<char*>("cl_dlmax"), const_cast<char*>("0"), FCVAR_ARCHIVE | FCVAR_USERINFO };
 cvar_t bottomcolor = { const_cast<char*>("bottomcolor"), const_cast<char*>("0"), FCVAR_ARCHIVE | FCVAR_USERINFO };
 cvar_t topcolor = { const_cast<char*>("topcolor"), const_cast<char*>("0"), FCVAR_ARCHIVE | FCVAR_USERINFO };
 cvar_t cl_model = { const_cast<char*>("model"), const_cast<char*>(""), FCVAR_ARCHIVE | FCVAR_USERINFO };
@@ -613,6 +615,7 @@ void CL_ConnectClient(void)
 
 	// Clear remaining lagged packets to prevent problems
 	NET_ClearLagData(true, false);
+	(void)0;
 
 	if (fs_startup_timings.value)
 		AddStartupTiming("connection accepted by server");
@@ -904,7 +907,37 @@ void CL_ConnectionlessPacket(void)
 
 	if (!Q_strcasecmp(cmd, "challenge") && IsFromConnectedServer(net_from))
 	{
+		// Xash3D protocol 49 servers answer getchallenge with
+		// "challenge <num> <skip_bandwidth_test>".
+		if (cls.state == ca_connecting && Cmd_Argc() >= 3 && Q_strcasecmp(Cmd_Argv(1), "rcon"))
+		{
+			X49_BeginConnect(net_from, Q_atoi(Cmd_Argv(1)));
+			return;
+		}
 		CL_ServiceChallenge();
+		return;
+	}
+
+	if (g_bXash49 && !Q_strcasecmp(cmd, "client_connect"))
+	{
+		X49_HandleClientConnect(net_from, s);
+		return;
+	}
+	if (g_bXash49 && !Q_strcasecmp(cmd, "disconnect"))
+	{
+		X49_HandleError(net_from, "", true);
+		return;
+	}
+	if (g_bXash49 && !Q_strcasecmp(cmd, "errormsg"))
+	{
+		const char* pszMsg = (Cmd_Argc() > 1) ? Cmd_Args() : "";
+		X49_HandleError(net_from, pszMsg, false);
+		return;
+	}
+	if (g_bXash49 && !Q_strcasecmp(cmd, "print"))
+	{
+		const char* pszMsg = (Cmd_Argc() > 1) ? Cmd_Args() : "";
+		Android_Log(4, "X49_PRINT %s", pszMsg);
 		return;
 	}
 
@@ -1000,7 +1033,11 @@ void CL_ConnectionlessPacket(void)
 		MSG_ReadLong ();		// skip the -1 marker
 		MSG_ReadByte();
 
-		Con_Printf ( const_cast<char*>("%s\n"), MSG_ReadString() );
+		{
+			const char* pszPrint = MSG_ReadString();
+			Con_Printf ( const_cast<char*>("%s\n"), pszPrint );
+			Android_Log(4, "CL_PRINT %s", pszPrint);
+		}
 		break;
 	case S2C_BADPASSWORD:
 		if (!IsFromConnectedServer(net_from))
@@ -1051,6 +1088,7 @@ void CL_ConnectionlessPacket(void)
 
 		s++;
 
+		Android_Log(4, "CL_REJECT %s", s);
 		// Force failure dialog to come up now.
 		COM_ExplainDisconnection(true, s);
 		CL_Disconnect();
@@ -1463,6 +1501,15 @@ void CL_ReadPackets()
 			continue;
 		}
 
+		if (X49_Active() && !cls.demoplayback)
+		{
+			int bits = 0;
+			if (!X49_NetchanProcess(net_message.data, net_message.cursize, &bits))
+				continue;
+			X49_ParseServerMessage();
+			continue;
+		}
+
 		// Do we have the bandwidth to process this packet and are we
 		//  up to date on the reliable message stream.
 		if (!cls.demoplayback && !Netchan_Process(&cls.netchan))
@@ -1475,6 +1522,13 @@ void CL_ReadPackets()
 
 		// Parse out the commands.
 		CL_ParseServerMessage();
+	}
+
+	if (X49_Active() && cls.state >= ca_connected)
+	{
+		int fragBits = 0;
+		while (X49_NetchanTakeFragments(&fragBits))
+			X49_ParseServerMessage();
 	}
 
 	if (bReceived && msg_count > MAX_INCOMING_MESSAGES && !cls.demoplayback)
@@ -1750,6 +1804,7 @@ void CL_Disconnect(void)
 	CL_ClearState(true);
 
 	Netchan_Clear(&cls.netchan);
+	X49_Reset();
 
 	CL_DeallocateDynamicData();
 
@@ -1863,6 +1918,15 @@ void CL_ConnectTest()
 //   response before the timeout, send another "connect" request.
 // Output : void CL_SendConnectPacket
 //-----------------------------------------------------------------------------
+static void CL_RefreshUserinfoFromCvars(void)
+{
+	for (cvar_t* var = cvar_vars; var; var = var->next)
+	{
+		if ((var->flags & FCVAR_USERINFO) && !(var->flags & FCVAR_CLIENTDLL))
+			Info_SetValueForKey(cls.userinfo, var->name, var->string, sizeof(cls.userinfo));
+	}
+}
+
 void CL_SendConnectPacket(void)
 {
 	netadr_t adr{};
@@ -1937,11 +2001,16 @@ void CL_SendConnectPacket(void)
 			adr.type == NA_LOOPBACK ? *(uint32*)&net_local_adr.ip[0] : *(uint32*)&adr.ip[0], adr.port, cls.isVAC2Secure);
 	}
 
+	CL_RefreshUserinfoFromCvars();
+
 	// Mark time of this attempt for retransmit requests
 	cls.connect_time = realtime;
 
 	_snprintf(data, sizeof(data), "%c%c%c%cconnect %i %i \"%s\" \"%s\"\n", 255, 255, 255, 255,
 		PROTOCOL_VERSION, cls.challenge, protinfo, cls.userinfo);  // Send protocol and challenge value
+
+	Android_Log(4, "CL_CONNECT %s proto=%d challenge=%d userinfo=\"%s\" protinfo=\"%s\"",
+		szServerName, PROTOCOL_VERSION, cls.challenge, cls.userinfo, protinfo);
 
 	length = Q_strlen(data);
 
@@ -2085,6 +2154,8 @@ void CL_Connect_f()
 	CareerStateType career_old;
 	int cached_num;
 
+	X49_Reset();
+
 	if (Cmd_Argc() <= 1)
 		return Con_Printf(const_cast<char*>("usage: connect <server>\n"));
 
@@ -2157,7 +2228,7 @@ void CL_SignonReply(void)
 	{
 			  Cache_Report();
 			  MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
-			  MSG_WriteString(&cls.netchan.message, "sendents");
+			  MSG_WriteString(&cls.netchan.message, X49_Active() ? "begin" : "sendents");
 	}
 		break;
 
@@ -2657,6 +2728,12 @@ void CL_Move()
 		cls.state == ca_connecting)
 		return;
 
+	if (X49_Active())
+	{
+		X49_WritePacket();
+		return;
+	}
+
 	if (cls.state == ca_connected && !cls.passive)
 		return Netchan_Transmit(&cls.netchan, 0, NULL);
 
@@ -3089,13 +3166,17 @@ void CL_Init()
 	if (!pCLName)
 		pCLName = "unknown";
 
+	// Xash3D-compatible initial userinfo keys/defaults.
 	Info_SetValueForKey(cls.userinfo, "name", pCLName, sizeof(cls.userinfo));
+	Info_SetValueForKey(cls.userinfo, "model", "", sizeof(cls.userinfo));
 	Info_SetValueForKey(cls.userinfo, "topcolor", "0", sizeof(cls.userinfo));
 	Info_SetValueForKey(cls.userinfo, "bottomcolor", "0", sizeof(cls.userinfo));
-	Info_SetValueForKey(cls.userinfo, "rate", "2500", sizeof(cls.userinfo));
+	Info_SetValueForKey(cls.userinfo, "rate", "25000", sizeof(cls.userinfo));
 	Info_SetValueForKey(cls.userinfo, "cl_updaterate", "20", sizeof(cls.userinfo));
 	Info_SetValueForKey(cls.userinfo, "cl_lw", "1", sizeof(cls.userinfo));
 	Info_SetValueForKey(cls.userinfo, "cl_lc", "1", sizeof(cls.userinfo));
+	Info_SetValueForKey(cls.userinfo, "cl_dlmax", "0", sizeof(cls.userinfo));
+	Info_SetValueForKey(cls.userinfo, "cl_nopred", "0", sizeof(cls.userinfo));
 
 	Net_APIInit();
 	CL_InitTEnts();
@@ -3117,6 +3198,7 @@ void CL_Init()
 	Cvar_RegisterVariable(&cl_updaterate);
 	Cvar_RegisterVariable(&cl_lw);
 	Cvar_RegisterVariable(&cl_lc);
+	Cvar_RegisterVariable(&cl_nopred);
 	Cvar_RegisterVariable(&cl_dlmax);
 	Cvar_RegisterVariable(&fs_startup_timings);
 	Cvar_RegisterVariable(&fs_lazy_precache);

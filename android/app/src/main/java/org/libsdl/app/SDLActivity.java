@@ -723,6 +723,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
                     mSDLThread = new Thread(new SDLMain(), "SDLThread");
                     mSurface.enableSensor(Sensor.TYPE_ACCELEROMETER, true);
+                    mSurface.enableSensor(Sensor.TYPE_GYROSCOPE, true);
                     mSDLThread.start();
 
                     // No nativeResume(), don't signal Android_ResumeSem

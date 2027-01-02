@@ -1,12 +1,14 @@
 #include <cstdio>
 #include <cmath>
+#include <cctype>
+#include <mutex>
 
 #include "winheaders.h"
 
 #include <SDL2/SDL.h>
 
-#ifdef __ANDROID__
 #include "android_support.h"
+#ifdef __ANDROID__
 #include <SDL2/SDL_sensor.h>
 #endif
 
@@ -29,11 +31,22 @@
 #include "webm_video.h"
 #endif // FEATURE_HL25_WEBM_PLAYER
 
+extern bool CS16_Menu_IsVisible( void );
+
+static bool IsCStrikeModule( void )
+{
+	return !Q_stricmp( com_gamedir, "cstrike" ) || !Q_stricmp( com_gamedir, "cstrike_beta" ) || !Q_stricmp( com_gamedir, "czero" );
+}
+
+
+
 uint32 mouseCode = 0;
 
 // Mobile gyroscope aiming. `gyro 1` enables, `gyro_sens` scales sensitivity.
 cvar_t gyro = { const_cast<char*>( "gyro" ), const_cast<char*>( "0" ), FCVAR_ARCHIVE };
 cvar_t gyro_sens = { const_cast<char*>( "gyro_sens" ), const_cast<char*>( "1.0" ), FCVAR_ARCHIVE };
+cvar_t touch_look_sens = { const_cast<char*>( "touch_look_sens" ), const_cast<char*>( "1.0" ), FCVAR_ARCHIVE };
+cvar_t touch_invert_y = { const_cast<char*>( "touch_invert_y" ), const_cast<char*>( "0" ), FCVAR_ARCHIVE };
 
 static bool bPausedByCareer = false;
 
@@ -132,7 +145,7 @@ enum class TouchRole : unsigned char
 	EditAction
 };
 
-enum class TouchButton : unsigned char
+enum TouchButton : int
 {
 	None = 0,
 	Joystick, // layout-only entry for the square movement pad
@@ -142,17 +155,40 @@ enum class TouchButton : unsigned char
 	Reload,
 	Crouch,
 	Weapon,
+	Weapon1,
+	Weapon2,
+	Weapon3,
+	Weapon4,
+	Weapon5,
 	Attack2,
 	Menu,
 	Console,
 	Layout,
 	Score,
+	Buy,
+	Gyro,
 	Count
 };
 
+const int MAX_TOUCH_BUTTONS = 32;
+const int MAX_CUSTOM_TOUCH_BUTTONS = MAX_TOUCH_BUTTONS - static_cast<int>( TouchButton::Count );
+
+struct CustomTouchButtonDef
+{
+	char key[ 16 ];
+	char label[ 20 ];
+	char command[ 96 ];
+	bool toggle;
+};
+
+CustomTouchButtonDef g_CustomTouchButtons[ MAX_CUSTOM_TOUCH_BUTTONS ];
+int g_CustomTouchButtonCount = 0;
+bool g_CustomTouchButtonsLoaded = false;
+bool g_CustomTouchButtonToggled[ MAX_CUSTOM_TOUCH_BUTTONS ] = {};
+
 struct TouchButtonRect
 {
-	TouchButton button;
+	int button;
 	float x;
 	float y;
 	float w;
@@ -206,17 +242,17 @@ struct TouchPoint_t
 	float joyX = 0.0f;
 	float joyY = 0.0f;
 	TouchRole role = TouchRole::None;
-	TouchButton button = TouchButton::None;
+	int button = TouchButton::None;
 };
 
 TouchPoint_t g_TouchPoints[ 10 ];
-int g_TouchButtonCount[ static_cast<int>( TouchButton::Count ) ] = {};
+int g_TouchButtonCount[ MAX_TOUCH_BUTTONS ] = {};
 
-TouchLayoutEntry g_TouchLayout[ static_cast<int>( TouchButton::Count ) ];
-TouchLayoutEntry g_TouchLayoutEdit[ static_cast<int>( TouchButton::Count ) ];
+TouchLayoutEntry g_TouchLayout[ MAX_TOUCH_BUTTONS ];
+TouchLayoutEntry g_TouchLayoutEdit[ MAX_TOUCH_BUTTONS ];
 bool g_TouchLayoutReady = false;
 bool g_TouchLayoutEditMode = false;
-TouchButton g_TouchLayoutSelected = TouchButton::None;
+int g_TouchLayoutSelected = TouchButton::None;
 float g_TouchEditDragOffsetX = 0.0f;
 float g_TouchEditDragOffsetY = 0.0f;
 char g_TouchLayoutStatus[ 128 ] = "";
@@ -226,8 +262,27 @@ const float TOUCH_JOYSTICK_DEADZONE = 0.16f;
 const float TOUCH_LOOK_SCALE = 0.022f;
 const float TOUCH_PI = 3.14159265358979323846f;
 
-const char* TouchButtonLabel( TouchButton button )
+bool IsCustomTouchButton( int button )
 {
+	return button >= static_cast<int>( TouchButton::Count ) &&
+		button < static_cast<int>( TouchButton::Count ) + g_CustomTouchButtonCount;
+}
+
+int CustomTouchButtonIndex( int button )
+{
+	return button - static_cast<int>( TouchButton::Count );
+}
+
+int TotalTouchButtons( void )
+{
+	return static_cast<int>( TouchButton::Count ) + g_CustomTouchButtonCount;
+}
+
+const char* TouchButtonLabel( int button )
+{
+	if( IsCustomTouchButton( button ) )
+		return g_CustomTouchButtons[ CustomTouchButtonIndex( button ) ].label;
+
 	switch( button )
 	{
 	case TouchButton::Joystick: return "MOVE";
@@ -237,17 +292,27 @@ const char* TouchButtonLabel( TouchButton button )
 	case TouchButton::Reload: return "RELOAD";
 	case TouchButton::Crouch: return "CROUCH";
 	case TouchButton::Weapon: return "NEXT";
+	case TouchButton::Weapon1: return "1";
+	case TouchButton::Weapon2: return "2";
+	case TouchButton::Weapon3: return "3";
+	case TouchButton::Weapon4: return "4";
+	case TouchButton::Weapon5: return "5";
 	case TouchButton::Attack2: return "ATK2";
 	case TouchButton::Menu: return "MENU";
 	case TouchButton::Console: return "CONSOLE";
 	case TouchButton::Layout: return "LAYOUT";
+	case TouchButton::Buy: return "BUY";
 	case TouchButton::Score: return "SCORE";
+	case TouchButton::Gyro: return "GYRO";
 	default: return "";
 	}
 }
 
-const char* TouchButtonKey( TouchButton button )
+const char* TouchButtonKey( int button )
 {
+	if( IsCustomTouchButton( button ) )
+		return g_CustomTouchButtons[ CustomTouchButtonIndex( button ) ].key;
+
 	switch( button )
 	{
 	case TouchButton::Joystick: return "joystick";
@@ -257,17 +322,38 @@ const char* TouchButtonKey( TouchButton button )
 	case TouchButton::Reload: return "reload";
 	case TouchButton::Crouch: return "crouch";
 	case TouchButton::Weapon: return "weapon";
+	case TouchButton::Weapon1: return "slot1";
+	case TouchButton::Weapon2: return "slot2";
+	case TouchButton::Weapon3: return "slot3";
+	case TouchButton::Weapon4: return "slot4";
+	case TouchButton::Weapon5: return "slot5";
 	case TouchButton::Attack2: return "attack2";
 	case TouchButton::Menu: return "menu";
 	case TouchButton::Console: return "console";
 	case TouchButton::Layout: return "layout";
+	case TouchButton::Buy: return "buy";
 	case TouchButton::Score: return "score";
+	case TouchButton::Gyro: return "gyro";
 	default: return "";
 	}
 }
 
-void TouchButtonColor( TouchButton button, GLubyte& r, GLubyte& g, GLubyte& b )
+void TouchButtonColor( int button, GLubyte& r, GLubyte& g, GLubyte& b )
 {
+	if( IsCustomTouchButton( button ) )
+	{
+		static const GLubyte palette[][3] =
+		{
+			{ 255, 170, 90 }, { 120, 230, 180 }, { 170, 170, 255 }, { 255, 130, 160 },
+			{ 130, 220, 255 }, { 240, 210, 100 }, { 200, 160, 255 }, { 160, 240, 130 },
+		};
+		const int idx = CustomTouchButtonIndex( button ) % (int)( sizeof( palette ) / sizeof( palette[0] ) );
+		r = palette[ idx ][ 0 ];
+		g = palette[ idx ][ 1 ];
+		b = palette[ idx ][ 2 ];
+		return;
+	}
+
 	switch( button )
 	{
 	case TouchButton::Fire:    r = 255; g = 72;  b = 72;  break; // red
@@ -277,11 +363,18 @@ void TouchButtonColor( TouchButton button, GLubyte& r, GLubyte& g, GLubyte& b )
 	case TouchButton::Use:     r = 80;  g = 230; b = 120; break; // green
 	case TouchButton::Reload:  r = 245; g = 220; b = 70;  break; // yellow
 	case TouchButton::Weapon:  r = 255; g = 120; b = 200; break; // pink
+	case TouchButton::Weapon1: r = 255; g = 185; b = 95;  break; // orange
+	case TouchButton::Weapon2: r = 130; g = 195; b = 255; break; // sky
+	case TouchButton::Weapon3: r = 225; g = 225; b = 225; break; // silver
+	case TouchButton::Weapon4: r = 155; g = 240; b = 165; break; // mint
+	case TouchButton::Weapon5: r = 255; g = 235; b = 110; break; // gold
 	case TouchButton::Console: r = 70;  g = 220; b = 210; break; // teal
 	case TouchButton::Menu:    r = 130; g = 170; b = 255; break; // blue
 	case TouchButton::Layout:  r = 190; g = 255; b = 90;  break; // lime
 	case TouchButton::Joystick: r = 200; g = 220; b = 255; break; // light periwinkle
+	case TouchButton::Buy:     r = 255; g = 200; b = 120; break; // amber
 	case TouchButton::Score:   r = 255; g = 255; b = 255; break; // white
+	case TouchButton::Gyro:    r = 210; g = 140; b = 255; break; // violet
 	default:                   r = 245; g = 245; b = 245; break;
 	}
 }
@@ -326,14 +419,115 @@ void PushTouchMouseMotion( int x, int y )
 	SDL_PushEvent( &event );
 }
 
-void SetTouchLayoutEntry( TouchButton button, float px, float py, float side, int width, int height )
+void SetTouchLayoutEntry( int button, float px, float py, float side, int width, int height )
 {
-	const int idx = static_cast<int>( button );
-	if( idx <= 0 || idx >= static_cast<int>( TouchButton::Count ) || width <= 0 || height <= 0 )
+	const int idx = button;
+	if( idx <= 0 || idx >= MAX_TOUCH_BUTTONS || width <= 0 || height <= 0 )
 		return;
 	g_TouchLayout[idx].cx = px / (float)width;
 	g_TouchLayout[idx].cy = py / (float)height;
 	g_TouchLayout[idx].size = side / (float)height;
+}
+
+void TrimTouchString( char* s )
+{
+	if( !s )
+		return;
+	char* start = s;
+	while( *start == ' ' || *start == '\t' )
+		++start;
+	if( start != s )
+		memmove( s, start, strlen( start ) + 1 );
+	size_t len = strlen( s );
+	while( len > 0 && ( s[ len - 1 ] == ' ' || s[ len - 1 ] == '\t' || s[ len - 1 ] == '\r' || s[ len - 1 ] == '\n' ) )
+		s[ --len ] = '\0';
+}
+
+bool GetAndroidConfigFile( char* out, size_t outSize, const char* filename )
+{
+	const char* cfg = Android_GetConfigPath();
+	if( !cfg || !*cfg )
+		return false;
+	char dir[ 1024 ];
+	snprintf( dir, sizeof( dir ), "%s", cfg );
+	char* slash = strrchr( dir, '/' );
+	char* backslash = strrchr( dir, '\\' );
+	if( backslash && ( !slash || backslash > slash ) )
+		slash = backslash;
+	if( slash )
+		*slash = '\0';
+	else
+		dir[ 0 ] = '\0';
+	if( dir[ 0 ] )
+		snprintf( out, outSize, "%s/%s", dir, filename );
+	else
+		snprintf( out, outSize, "%s", filename );
+	return true;
+}
+
+void LoadCustomTouchButtons( void )
+{
+	if( g_CustomTouchButtonsLoaded )
+		return;
+	g_CustomTouchButtonsLoaded = true;
+	g_CustomTouchButtonCount = 0;
+	memset( g_CustomTouchButtonToggled, 0, sizeof( g_CustomTouchButtonToggled ) );
+
+	char path[ 1200 ];
+	if( !GetAndroidConfigFile( path, sizeof( path ), "touchbuttons.cfg" ) )
+	{
+		Android_Log( 4, "STAGE 30 TOUCH_CUSTOM no config path" );
+		return;
+	}
+	FILE* file = fopen( path, "rb" );
+	if( !file )
+	{
+		Android_Log( 4, "STAGE 30 TOUCH_CUSTOM no touchbuttons.cfg" );
+		return;
+	}
+
+	char line[ 256 ];
+	while( fgets( line, sizeof( line ), file ) && g_CustomTouchButtonCount < MAX_CUSTOM_TOUCH_BUTTONS )
+	{
+		char* p = line;
+		while( *p == ' ' || *p == '\t' )
+			++p;
+		if( *p == '#' || *p == '\0' || *p == '\r' || *p == '\n' )
+			continue;
+		char* eol = strpbrk( p, "\r\n" );
+		if( eol )
+			*eol = '\0';
+
+		// Format: Label|console command|hold|toggle
+		char* sep1 = strchr( p, '|' );
+		if( !sep1 )
+			continue;
+		*sep1++ = '\0';
+		char* sep2 = strchr( sep1, '|' );
+		char* mode = nullptr;
+		if( sep2 )
+		{
+			*sep2++ = '\0';
+			mode = sep2;
+		}
+		TrimTouchString( p );
+		TrimTouchString( sep1 );
+		if( mode )
+			TrimTouchString( mode );
+		if( !*p || !*sep1 )
+			continue;
+
+		CustomTouchButtonDef& def = g_CustomTouchButtons[ g_CustomTouchButtonCount ];
+		snprintf( def.key, sizeof( def.key ), "custom%d", g_CustomTouchButtonCount + 1 );
+		snprintf( def.label, sizeof( def.label ), "%s", p );
+		for( char* c = def.label; *c; ++c )
+			*c = (char)toupper( (unsigned char)*c );
+		snprintf( def.command, sizeof( def.command ), "%s", sep1 );
+		def.toggle = mode && ( !Q_stricmp( mode, "toggle" ) || !Q_stricmp( mode, "true" ) || !strcmp( mode, "1" ) );
+		g_CustomTouchButtonCount++;
+	}
+	fclose( file );
+	Android_Log( 4, "STAGE 30 TOUCH_CUSTOM loaded %d custom buttons from touchbuttons.cfg", g_CustomTouchButtonCount );
 }
 
 void InitDefaultTouchLayout( int width, int height )
@@ -366,10 +560,14 @@ void InitDefaultTouchLayout( int width, int height )
 	const float consoleCx = menuCx - topSide - gap;
 	const float layoutCx = consoleCx - topSide - gap;
 	const float scoreCx = layoutCx - topSide - gap;
+	const float buyCx = scoreCx - topSide - gap;
+	const float gyroCx = buyCx - topSide - gap;
 
 	const float joyRadius = u * 1.25f;
 	SetTouchLayoutEntry( TouchButton::Joystick, margin + joyRadius, h - margin - joyRadius, joyRadius * 2.0f, width, height );
 	SetTouchLayoutEntry( TouchButton::Score, scoreCx, topCy, topSide, width, height );
+	SetTouchLayoutEntry( TouchButton::Buy, buyCx, topCy, topSide, width, height );
+	SetTouchLayoutEntry( TouchButton::Gyro, gyroCx, topCy, topSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Fire, fireCx, fireCy, fireSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Jump, jumpCx, jumpCy, midSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Crouch, crouchCx, jumpCy, midSide, width, height );
@@ -377,9 +575,37 @@ void InitDefaultTouchLayout( int width, int height )
 	SetTouchLayoutEntry( TouchButton::Use, useCx, rowCy, smallSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Reload, useCx - smallSide - gap, rowCy, smallSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Weapon, useCx - 2.0f * ( smallSide + gap ), rowCy, smallSide, width, height );
+
+	// Weapon-slot quick select row (1 primary, 2 pistol, 3 knife, 4 grenade, 5 C4)
+	// stacked just above the USE / RELOAD / NEXT row on the right side.
+	const float slotSide = smallSide * 0.92f;
+	const float slotCy = rowCy - smallSide * 0.5f - gap - slotSide * 0.5f;
+	const float slotRight = w - margin - slotSide * 0.5f;
+	for( int slot = 0; slot < 5; ++slot )
+	{
+		SetTouchLayoutEntry( static_cast<TouchButton>( static_cast<int>( TouchButton::Weapon1 ) + slot ),
+			slotRight - (float)( 4 - slot ) * ( slotSide + gap ), slotCy, slotSide, width, height );
+	}
 	SetTouchLayoutEntry( TouchButton::Menu, menuCx, topCy, topSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Console, consoleCx, topCy, topSide, width, height );
 	SetTouchLayoutEntry( TouchButton::Layout, layoutCx, topCy, topSide, width, height );
+
+	// User-defined buttons default to a compact grid on the left side above
+	// the movement pad. They can be dragged/resized in the Layout editor.
+	if( g_CustomTouchButtonCount > 0 )
+	{
+		const float customSide = smallSide * 0.92f;
+		const float startX = margin + customSide * 0.5f;
+		const float startY = h * 0.34f;
+		for( int i = 0; i < g_CustomTouchButtonCount; ++i )
+		{
+			const int col = i % 3;
+			const int row = i / 3;
+			const float cx = startX + (float)col * ( customSide + gap );
+			const float cy = startY + (float)row * ( customSide + gap );
+			SetTouchLayoutEntry( static_cast<int>( TouchButton::Count ) + i, cx, cy, customSide, width, height );
+		}
+	}
 }
 
 bool TouchLayoutLoadFile( void )
@@ -389,13 +615,13 @@ bool TouchLayoutLoadFile( void )
 		return false;
 
 	const unsigned int fileSize = FS_Size( file );
-	if( fileSize == 0 || fileSize > 8192 )
+	if( fileSize == 0 || fileSize > 16384 )
 	{
 		FS_Close( file );
 		return false;
 	}
 
-	char buffer[ 8193 ];
+	char buffer[ 16385 ];
 	memset( buffer, 0, sizeof( buffer ) );
 	const int bytesRead = FS_Read( buffer, (int)fileSize, 1, file );
 	FS_Close( file );
@@ -413,9 +639,9 @@ bool TouchLayoutLoadFile( void )
 		float cx = 0.0f, cy = 0.0f, size = 0.0f;
 		if( sscanf( line, "%31s %f %f %f", id, &cx, &cy, &size ) == 4 )
 		{
-			for( int b = 1; b < static_cast<int>( TouchButton::Count ); ++b )
+			for( int b = 1; b < TotalTouchButtons(); ++b )
 			{
-				if( !Q_stricmp( id, TouchButtonKey( (TouchButton)b ) ) )
+				if( !Q_stricmp( id, TouchButtonKey( b ) ) )
 				{
 					if( cx < 0.0f ) cx = 0.0f;
 					if( cx > 1.0f ) cx = 1.0f;
@@ -446,13 +672,13 @@ void TouchLayoutSaveFile( void )
 		return;
 	}
 
-	char buffer[ 2048 ];
-	int len = snprintf( buffer, sizeof( buffer ), "# regoldsrc touch layout v1\n# id centerX(0..1) centerY(0..1) size(relative to height)\n" );
-	for( int b = 1; b < static_cast<int>( TouchButton::Count ) && len < (int)sizeof( buffer ) - 96; ++b )
+	char buffer[ 4096 ];
+	int len = snprintf( buffer, sizeof( buffer ), "# regoldsrc touch layout v2\n# id centerX(0..1) centerY(0..1) size(relative to height)\n" );
+	for( int b = 1; b < TotalTouchButtons() && len < (int)sizeof( buffer ) - 96; ++b )
 	{
 		const TouchLayoutEntry& e = g_TouchLayout[b];
 		len += snprintf( buffer + len, sizeof( buffer ) - len, "%s %.5f %.5f %.5f\n",
-			TouchButtonKey( (TouchButton)b ), e.cx, e.cy, e.size );
+			TouchButtonKey( b ), e.cx, e.cy, e.size );
 	}
 	FS_Write( buffer, len, 1, file );
 	FS_Close( file );
@@ -469,6 +695,7 @@ void EnsureTouchLayout( int width, int height )
 {
 	if( g_TouchLayoutReady || width <= 0 || height <= 0 )
 		return;
+	LoadCustomTouchButtons();
 	InitDefaultTouchLayout( width, height );
 	TouchLayoutLoadFile();
 	g_TouchLayoutReady = true;
@@ -477,7 +704,7 @@ void EnsureTouchLayout( int width, int height )
 void TouchLayoutBeginEdit( int width, int height )
 {
 	EnsureTouchLayout( width, height );
-	for( int i = 0; i < static_cast<int>( TouchButton::Count ); ++i )
+	for( int i = 0; i < TotalTouchButtons(); ++i )
 		g_TouchLayoutEdit[i] = g_TouchLayout[i];
 	g_TouchLayoutEditMode = true;
 	g_TouchLayoutSelected = TouchButton::None;
@@ -489,7 +716,7 @@ void TouchLayoutFinishEdit( bool save )
 {
 	if( save )
 	{
-		for( int i = 0; i < static_cast<int>( TouchButton::Count ); ++i )
+		for( int i = 0; i < TotalTouchButtons(); ++i )
 			g_TouchLayout[i] = g_TouchLayoutEdit[i];
 		TouchLayoutSaveFile();
 		TouchLayoutSetStatus( "Layout saved" );
@@ -508,18 +735,18 @@ int GetTouchButtons( TouchButtonRect* out, int maxCount, int width, int height )
 	EnsureTouchLayout( width, height );
 	int count = 0;
 	const TouchLayoutEntry* layout = g_TouchLayoutEditMode ? g_TouchLayoutEdit : g_TouchLayout;
-	for( int b = static_cast<int>( TouchButton::Fire ); b < static_cast<int>( TouchButton::Count ) && count < maxCount; ++b )
+	for( int b = static_cast<int>( TouchButton::Fire ); b < TotalTouchButtons() && count < maxCount; ++b )
 	{
 		const TouchLayoutEntry& e = layout[b];
 		const float side = e.size * (float)height;
 		const float cx = e.cx * (float)width;
 		const float cy = e.cy * (float)height;
-		out[count].button = (TouchButton)b;
+		out[count].button = b;
 		out[count].x = cx - side * 0.5f;
 		out[count].y = cy - side * 0.5f;
 		out[count].w = side;
 		out[count].h = side;
-		out[count].label = TouchButtonLabel( (TouchButton)b );
+		out[count].label = TouchButtonLabel( b );
 		count++;
 	}
 	return count;
@@ -565,13 +792,13 @@ bool TouchPointInRect( float px, float py, const TouchButtonRect& r )
 	return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
 }
 
-TouchButton HitTestTouchButton( float normalizedX, float normalizedY, int width, int height )
+int HitTestTouchButton( float normalizedX, float normalizedY, int width, int height )
 {
 	const float px = normalizedX * (float)width;
 	const float py = normalizedY * (float)height;
 
-	TouchButtonRect buttons[ 12 ];
-	const int count = GetTouchButtons( buttons, 12, width, height );
+	TouchButtonRect buttons[ MAX_TOUCH_BUTTONS ];
+	const int count = GetTouchButtons( buttons, MAX_TOUCH_BUTTONS, width, height );
 	for( int i = 0; i < count; ++i )
 	{
 		if( TouchPointInRect( px, py, buttons[ i ] ) )
@@ -625,7 +852,7 @@ void UpdateTouchJoystickVector( TouchPoint_t& point, int width, int height )
 
 void ReleaseAllTouchButtons( void );
 
-void SendTouchButtonState( TouchButton button, bool down )
+void SendTouchButtonState( int button, bool down )
 {
 	if( !eng )
 		return;
@@ -676,6 +903,21 @@ void SendTouchButtonState( TouchButton button, bool down )
 		}
 		break;
 
+	case TouchButton::Weapon1:
+	case TouchButton::Weapon2:
+	case TouchButton::Weapon3:
+	case TouchButton::Weapon4:
+	case TouchButton::Weapon5:
+		// Number keys select weapon slots in Counter-Strike:
+		// 1 primary, 2 pistol, 3 knife, 4 grenade, 5 C4/bomb.
+		if( down )
+		{
+			const int key = '1' + ( static_cast<int>( button ) - static_cast<int>( TouchButton::Weapon1 ) );
+			eng->TrapKey_Event( key, true );
+			eng->TrapKey_Event( key, false );
+		}
+		break;
+
 	case TouchButton::Menu:
 		if( down )
 		{
@@ -706,11 +948,31 @@ void SendTouchButtonState( TouchButton button, bool down )
 		}
 		break;
 
+	case TouchButton::Buy:
+		if( down )
+		{
+			// Counter-Strike: ask the server to open the buy menu. The server
+			// replies with VGUIMenu which opens the engine CS menu panel.
+			if( !Q_stricmp( com_gamedir, "cstrike" ) || !Q_stricmp( com_gamedir, "cstrike_beta" ) || !Q_stricmp( com_gamedir, "czero" ) )
+				Cmd_ExecuteString( const_cast<char*>( "buy" ), src_command );
+		}
+		break;
+
 	case TouchButton::Score:
 		// Hold-to-view scoreboard. The client module registers +showscores /
 		// -showscores through pfnAddCommand, so execute them directly instead
 		// of relying on the TAB key binding.
 		Cmd_ExecuteString( const_cast<char*>( down ? "+showscores" : "-showscores" ), src_command );
+		break;
+
+	case TouchButton::Gyro:
+		if( down )
+		{
+			const bool enable = gyro.value <= 0.5f;
+			Cvar_SetValue( const_cast<char*>( "gyro" ), enable ? 1.0f : 0.0f );
+			TouchLayoutSetStatus( enable ? "Gyroscope ON" : "Gyroscope OFF" );
+			Android_Log( 4, "STAGE 30 GYRO button toggle=%d", enable ? 1 : 0 );
+		}
 		break;
 
 	case TouchButton::Layout:
@@ -738,21 +1000,70 @@ void SendTouchButtonState( TouchButton button, bool down )
 		break;
 
 	default:
+		if( IsCustomTouchButton( button ) )
+		{
+			const CustomTouchButtonDef& def = g_CustomTouchButtons[ CustomTouchButtonIndex( button ) ];
+			const int customIndex = CustomTouchButtonIndex( button );
+			char cmd[ 160 ];
+
+			if( def.toggle )
+			{
+				if( !down )
+					break;
+				const bool nowOn = !g_CustomTouchButtonToggled[ customIndex ];
+				g_CustomTouchButtonToggled[ customIndex ] = nowOn;
+				if( def.command[ 0 ] == '+' )
+					snprintf( cmd, sizeof( cmd ), "%c%s\n", nowOn ? '+' : '-', def.command + 1 );
+				else
+				{
+					if( !nowOn )
+						break;
+					snprintf( cmd, sizeof( cmd ), "%s\n", def.command );
+				}
+				Cbuf_AddText( cmd );
+				char status[ 96 ];
+				snprintf( status, sizeof( status ), "%s %s", def.label, nowOn ? "ON" : "OFF" );
+				TouchLayoutSetStatus( status );
+			}
+			else
+			{
+				if( down )
+				{
+					snprintf( cmd, sizeof( cmd ), "%s\n", def.command );
+					Cbuf_AddText( cmd );
+				}
+				else if( def.command[ 0 ] == '+' )
+				{
+					snprintf( cmd, sizeof( cmd ), "-%s\n", def.command + 1 );
+					Cbuf_AddText( cmd );
+				}
+			}
+		}
 		break;
 	}
 }
 
-bool IsInstantTouchButton( TouchButton button )
+bool IsInstantTouchButton( int button )
 {
-	return button == TouchButton::Menu || button == TouchButton::Console || button == TouchButton::Layout;
+	if( IsCustomTouchButton( button ) )
+	{
+		const CustomTouchButtonDef& def = g_CustomTouchButtons[ CustomTouchButtonIndex( button ) ];
+		// Toggles and one-shot commands only fire on press. Commands starting
+		// with '+' are held (press sends +cmd, release sends -cmd).
+		return def.toggle || def.command[ 0 ] != '+';
+	}
+	return button == TouchButton::Menu || button == TouchButton::Console || button == TouchButton::Layout || button == TouchButton::Buy
+		|| button == TouchButton::Gyro
+		|| button == TouchButton::Weapon1 || button == TouchButton::Weapon2 || button == TouchButton::Weapon3
+		|| button == TouchButton::Weapon4 || button == TouchButton::Weapon5;
 }
 
-void PressTouchButton( TouchButton button )
+void PressTouchButton( int button )
 {
-	if( button == TouchButton::None )
+	if( button == TouchButton::None || button < 0 || button >= MAX_TOUCH_BUTTONS )
 		return;
 
-	const int index = static_cast<int>( button );
+	const int index = button;
 	if( IsInstantTouchButton( button ) )
 	{
 		SendTouchButtonState( button, true );
@@ -763,23 +1074,37 @@ void PressTouchButton( TouchButton button )
 		SendTouchButtonState( button, true );
 }
 
-void ReleaseTouchButton( TouchButton button )
+void ReleaseTouchButton( int button )
 {
-	if( button == TouchButton::None || IsInstantTouchButton( button ) )
+	if( button == TouchButton::None || button < 0 || button >= MAX_TOUCH_BUTTONS || IsInstantTouchButton( button ) )
 		return;
 
-	const int index = static_cast<int>( button );
+	const int index = button;
 	if( g_TouchButtonCount[ index ] > 0 && --g_TouchButtonCount[ index ] == 0 )
 		SendTouchButtonState( button, false );
 }
 
 void ReleaseAllTouchButtons( void )
 {
-	for( int i = 1; i < static_cast<int>( TouchButton::Count ); ++i )
+	for( int i = 1; i < TotalTouchButtons(); ++i )
 	{
-		const TouchButton button = static_cast<TouchButton>( i );
 		while( g_TouchButtonCount[ i ] > 0 )
-			ReleaseTouchButton( button );
+			ReleaseTouchButton( i );
+	}
+	// Also release any latched custom toggle "+cmd" buttons so opening a menu
+	// or losing focus cannot leave the player stuck crouched or walking.
+	for( int i = 0; i < g_CustomTouchButtonCount; ++i )
+	{
+		if( !g_CustomTouchButtonToggled[ i ] )
+			continue;
+		g_CustomTouchButtonToggled[ i ] = false;
+		const CustomTouchButtonDef& def = g_CustomTouchButtons[ i ];
+		if( def.toggle && def.command[ 0 ] == '+' )
+		{
+			char cmd[ 160 ];
+			snprintf( cmd, sizeof( cmd ), "-%s\n", def.command + 1 );
+			Cbuf_AddText( cmd );
+		}
 	}
 }
 
@@ -788,7 +1113,14 @@ void ApplyTouchLook( TouchPoint_t& point, int windowWidth, int windowHeight )
 	const float dx = ( point.x - point.lastX ) * (float)windowWidth;
 	const float dy = ( point.y - point.lastY ) * (float)windowHeight;
 	if( dx != 0.0f || dy != 0.0f )
-		ClientDLL_IN_ClientLookEvent( -dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE );
+	{
+		float sens = touch_look_sens.value;
+		if( sens <= 0.0f )
+			sens = 1.0f;
+		const float yScale = touch_invert_y.value > 0.0f ? -1.0f : 1.0f;
+		ClientDLL_IN_ClientLookEvent( -dx * TOUCH_LOOK_SCALE * sens,
+			dy * TOUCH_LOOK_SCALE * sens * yScale );
+	}
 
 	point.lastX = point.x;
 	point.lastY = point.y;
@@ -938,7 +1270,7 @@ void Android_DrawTouchControls( void )
 		return;
 
 	const bool consoleVisible = VGuiWrap2_IsConsoleVisible() != 0;
-	const bool gameplay = key_dest == key_game && !VGuiWrap2_IsGameUIVisible();
+	const bool gameplay = key_dest == key_game && !VGuiWrap2_IsGameUIVisible() && !CS16_Menu_IsVisible();
 	const bool editMode = g_TouchLayoutEditMode;
 	if( !gameplay && !consoleVisible )
 		return;
@@ -948,8 +1280,8 @@ void Android_DrawTouchControls( void )
 	if( width <= 0 || height <= 0 )
 		return;
 
-	TouchButtonRect buttons[ 12 ];
-	const int count = GetTouchButtons( buttons, 12, width, height );
+	TouchButtonRect buttons[ MAX_TOUCH_BUTTONS ];
+	const int count = GetTouchButtons( buttons, MAX_TOUCH_BUTTONS, width, height );
 	TouchJoystickLayout joy;
 	GetTouchJoystickLayout( joy, width, height );
 
@@ -1433,8 +1765,52 @@ bool CGame::CreateGameWindow()
 
 #ifdef __ANDROID__
 static SDL_Sensor* g_GyroSensor = nullptr;
-static bool g_GyroOpenAttempted = false;
 static double g_GyroLastTime = 0.0;
+static double g_GyroNextOpenTime = 0.0;
+static bool g_GyroLoggedSample = false;
+
+// Java SensorManager bridge. SDL's Android NDK sensor event queue silently
+// produced no updates on some phones, so SDLSurface forwards every gyroscope
+// sample here on the Java thread. We integrate the rotation delta per sample
+// so aiming speed is independent of the render frame rate.
+static std::mutex g_JavaGyroMutex;
+static bool g_JavaGyroAvailable = false;
+static bool g_JavaGyroLogged = false;
+static long long g_JavaGyroLastTimestamp = 0;
+static double g_JavaGyroAccumYaw = 0.0;
+static double g_JavaGyroAccumPitch = 0.0;
+
+extern "C" void Android_OnGyroJavaSample( float x, float y, float z, long long timestampNanos, int rotation )
+{
+	std::lock_guard< std::mutex > lock( g_JavaGyroMutex );
+
+	if( !g_JavaGyroLogged )
+	{
+		g_JavaGyroLogged = true;
+		Android_Log( 4, "STAGE 30 GYRO_JAVA first sample x=%.4f y=%.4f z=%.4f rot=%d",
+			x, y, z, rotation );
+	}
+
+	double dt = 0.0;
+	if( g_JavaGyroLastTimestamp > 0 && timestampNanos > g_JavaGyroLastTimestamp )
+	{
+		dt = (double)( timestampNanos - g_JavaGyroLastTimestamp ) * 1e-9;
+		if( dt > 0.1 )
+			dt = 0.1;
+	}
+	g_JavaGyroLastTimestamp = timestampNanos;
+	g_JavaGyroAvailable = true;
+
+	if( gyro.value <= 0.0 || dt <= 0.0 )
+		return;
+
+	// Landscape mapping (matches Xash3D FWGS): device X -> yaw, device Y ->
+	// pitch. ROTATION_270 is the flipped landscape orientation, where both
+	// axes are reversed relative to ROTATION_90.
+	const float sign = ( rotation == 3 /* Surface.ROTATION_270 */ ) ? -1.0f : 1.0f;
+	g_JavaGyroAccumYaw += (double)( x * sign ) * dt;
+	g_JavaGyroAccumPitch += (double)( y * sign ) * dt;
+}
 
 void Android_UpdateGyro( void )
 {
@@ -1446,16 +1822,72 @@ void Android_UpdateGyro( void )
 			g_GyroSensor = nullptr;
 			Android_Log( 4, "STAGE 30 GYRO closed" );
 		}
-		g_GyroOpenAttempted = false;
+		g_GyroNextOpenTime = 0.0;
 		g_GyroLastTime = 0.0;
+		g_GyroLoggedSample = false;
+		std::lock_guard< std::mutex > lock( g_JavaGyroMutex );
+		g_JavaGyroAccumYaw = 0.0;
+		g_JavaGyroAccumPitch = 0.0;
 		return;
 	}
 
+	const bool active = cls.state == ca_active && cls.signon == SIGNONS &&
+		key_dest == key_game && !VGuiWrap2_IsGameUIVisible() && !CS16_Menu_IsVisible();
+
+	// Prefer the Java SensorManager bridge whenever it has delivered data.
+	bool javaAvailable = false;
+	double accumYaw = 0.0, accumPitch = 0.0;
+	{
+		std::lock_guard< std::mutex > lock( g_JavaGyroMutex );
+		javaAvailable = g_JavaGyroAvailable;
+		if( javaAvailable )
+		{
+			accumYaw = g_JavaGyroAccumYaw;
+			accumPitch = g_JavaGyroAccumPitch;
+			g_JavaGyroAccumYaw = 0.0;
+			g_JavaGyroAccumPitch = 0.0;
+		}
+	}
+	if( javaAvailable )
+	{
+		if( !active )
+			return;
+		if( fabs( accumYaw ) <= 1e-8 && fabs( accumPitch ) <= 1e-8 )
+			return;
+
+		const float radToDeg = 57.2957795f;
+		float mouseSens = Cvar_VariableValue( const_cast<char*>( "sensitivity" ) );
+		if( mouseSens < 0.01f )
+			mouseSens = 0.01f;
+		const float sensitivity = gyro_sens.value / mouseSens;
+		const float relyaw = (float)accumYaw * radToDeg * sensitivity;
+		const float relpitch = (float)accumPitch * radToDeg * sensitivity;
+		if( fabsf( relyaw ) > 0.0001f || fabsf( relpitch ) > 0.0001f )
+			ClientDLL_IN_ClientLookEvent( relyaw, relpitch );
+		return;
+	}
+
+	const double now = Sys_FloatTime();
+
 	if( !g_GyroSensor )
 	{
-		if( g_GyroOpenAttempted )
+		if( now < g_GyroNextOpenTime )
 			return;
-		g_GyroOpenAttempted = true;
+		g_GyroNextOpenTime = now + 2.0;
+
+		// SDL_InitSubSystem(SDL_INIT_EVERYTHING) can abort early when an
+		// unrelated subsystem (audio/haptic) fails on a device, leaving the
+		// sensor subsystem uninitialized. Initialize it explicitly here.
+		if( SDL_WasInit( SDL_INIT_SENSOR ) == 0 )
+		{
+			const int initResult = SDL_InitSubSystem( SDL_INIT_SENSOR );
+			Android_Log( initResult == 0 ? 4 : 6,
+				"STAGE 30 GYRO sensor subsystem init=%d err='%s'",
+				initResult, SDL_GetError() );
+			if( initResult != 0 )
+				return;
+		}
+
 		const int sensorCount = SDL_NumSensors();
 		for( int i = 0; i < sensorCount; ++i )
 		{
@@ -1471,15 +1903,15 @@ void Android_UpdateGyro( void )
 		}
 		if( !g_GyroSensor )
 		{
-			Android_Log( 6, "STAGE 30 GYRO not available (sensors=%d)", sensorCount );
+			Android_Log( 6, "STAGE 30 GYRO not available (sensors=%d) err='%s'", sensorCount, SDL_GetError() );
 			return;
 		}
 		g_GyroLastTime = 0.0;
+		g_GyroLoggedSample = false;
 	}
 
 	SDL_SensorUpdate();
 
-	const double now = Sys_FloatTime();
 	const double dt = ( g_GyroLastTime > 0.0 ) ? ( now - g_GyroLastTime ) : 0.0;
 	if( dt < 0.005 )
 		return;
@@ -1487,12 +1919,18 @@ void Android_UpdateGyro( void )
 	const double clampedDt = ( dt > 0.1 ) ? 0.1 : dt;
 
 	// Only aim while actively playing (not in menus/console/death camera UI).
-	if( cls.state != ca_active || cls.signon != SIGNONS || key_dest != key_game || VGuiWrap2_IsGameUIVisible() )
+	if( !active )
 		return;
 
 	float data[3] = { 0.0f, 0.0f, 0.0f };
 	if( SDL_SensorGetData( g_GyroSensor, data, 3 ) != 0 )
 		return;
+
+	if( !g_GyroLoggedSample )
+	{
+		g_GyroLoggedSample = true;
+		Android_Log( 4, "STAGE 30 GYRO sample x=%.4f y=%.4f z=%.4f", data[0], data[1], data[2] );
+	}
 
 	// Landscape mapping (same as Xash3D FWGS): device X -> yaw, device Y -> pitch.
 	// The client module multiplies look events by the mouse `sensitivity` cvar,
@@ -1596,6 +2034,7 @@ void CGame::SleepUntilInput( int time )
 
 			case SDL_KEYDOWN:
 				{
+					Android_Log( 4, "INPUT keydown scancode=%d key_dest=%d gameui=%d csmenu=%d", (int)ev.key.keysym.scancode, (int)key_dest, VGuiWrap2_IsGameUIVisible() ? 1 : 0, CS16_Menu_IsVisible() ? 1 : 0 );
 					eng->TrapKey_Event( GetEngineKeyFromSDLScancode( ev.key.keysym.scancode ), true );
 					break;
 				}
@@ -1719,7 +2158,7 @@ void CGame::SleepUntilInput( int time )
 							}
 							else
 							{
-								TouchButton hit = HitTestTouchButton( point->x, point->y, windowW, windowH );
+								int hit = HitTestTouchButton( point->x, point->y, windowW, windowH );
 								if( hit == TouchButton::None && HitTestTouchJoystick( point->x, point->y, windowW, windowH ) )
 									hit = TouchButton::Joystick;
 								if( hit != TouchButton::None )
@@ -1771,11 +2210,11 @@ void CGame::SleepUntilInput( int time )
 						// IsCursorVisible() is not a reliable gameplay test: the HUD can
 						// leave a cursor set while key_dest is still key_game, which made
 						// every gameplay touch turn into a synthetic menu click.
-						const bool bMenuInput = key_dest != key_game || VGuiWrap2_IsGameUIVisible();
+						const bool bMenuInput = key_dest != key_game || VGuiWrap2_IsGameUIVisible() || CS16_Menu_IsVisible();
 						if( bMenuInput )
 						{
 							const bool consoleVisible = VGuiWrap2_IsConsoleVisible() != 0;
-							const TouchButton menuButton = HitTestTouchButton( point->x, point->y, windowW, windowH );
+							const int menuButton = HitTestTouchButton( point->x, point->y, windowW, windowH );
 
 							if( consoleVisible && menuButton == TouchButton::Console )
 							{
@@ -1803,7 +2242,7 @@ void CGame::SleepUntilInput( int time )
 						}
 						else
 						{
-							const TouchButton button = HitTestTouchButton( point->x, point->y, windowW, windowH );
+							const int button = HitTestTouchButton( point->x, point->y, windowW, windowH );
 							if( HitTestTouchJoystick( point->x, point->y, windowW, windowH ) )
 							{
 								point->role = TouchRole::Joystick;
@@ -1846,7 +2285,7 @@ void CGame::SleepUntilInput( int time )
 								// PojavLauncher-style swipeable controls: sliding the
 								// finger onto another button releases the old one and
 								// presses the new one.
-								const TouchButton button = HitTestTouchButton( point->x, point->y, windowW, windowH );
+								const int button = HitTestTouchButton( point->x, point->y, windowW, windowH );
 								if( button != point->button )
 								{
 									if( point->button != TouchButton::None )
@@ -1894,6 +2333,8 @@ void CGame::SleepUntilInput( int time )
 				}
 
 			case SDL_MOUSEBUTTONDOWN:
+				Android_Log( 4, "INPUT mousedown button=%d x=%d y=%d key_dest=%d gameui=%d csmenu=%d", (int)ev.button.button, (int)ev.button.x, (int)ev.button.y, (int)key_dest, VGuiWrap2_IsGameUIVisible() ? 1 : 0, CS16_Menu_IsVisible() ? 1 : 0 );
+				// fallthrough
 			case SDL_MOUSEBUTTONUP:
 				{
 					switch( ev.button.button )
@@ -1968,6 +2409,14 @@ void CGame::SleepUntilInput( int time )
 					if( !cl_mousegrab.value && !m_bActiveApp )
 						break;
 
+					// Counter-Strike 1.6 client (cs16-client) uses the Xash input backend which
+					// expects the engine to feed relative mouse motion through IN_ClientLookEvent.
+					if( m_bActiveApp && IsCStrikeModule() && key_dest == key_game &&
+						!VGuiWrap2_IsGameUIVisible() && !CS16_Menu_IsVisible() && !g_BaseUISurface.IsCursorVisible() )
+					{
+						ClientDLL_IN_ClientLookEvent( -(float)ev.motion.xrel * 0.022f, (float)ev.motion.yrel * 0.022f );
+					}
+
 					if( m_rawinput.value || !m_bActiveApp )
 						break;
 
@@ -2012,7 +2461,7 @@ void CGame::SleepUntilInput( int time )
 	}
 
 #ifdef __ANDROID__
-	if( key_dest == key_game && !VGuiWrap2_IsGameUIVisible() )
+	if( key_dest == key_game && !VGuiWrap2_IsGameUIVisible() && !CS16_Menu_IsVisible() )
 		UpdateTouchMovement();
 #endif
 }

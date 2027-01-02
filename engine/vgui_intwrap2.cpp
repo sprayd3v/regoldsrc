@@ -92,8 +92,12 @@ int VGuiWrap2_IsGameUIVisible()
 
 int VGuiWrap2_UseVGUI1()
 {
+	// If the client module does not implement the ClientVGUI interface (e.g.
+	// cs16-client), the game is a VGUI2 client. Returning TRUE here made
+	// VGui_Paint skip VGui_ViewportPaintBackground during gameplay and only
+	// render the world while the GameUI overlay was visible.
 	if( !staticClient )
-		return TRUE;
+		return FALSE;
 
 	return staticClient->UseVGUI1() != 0;
 }

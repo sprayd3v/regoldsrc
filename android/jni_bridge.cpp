@@ -19,6 +19,9 @@
 #include "android_support.h"
 #include "interface.h"
 
+// Implemented in engine/sys_sdlwind.cpp (Android gyroscope bridge).
+extern "C" void Android_OnGyroJavaSample( float x, float y, float z, long long timestampNanos, int rotation );
+
 // Implemented in engine/sys_dll2.cpp. Not published in a header upstream.
 extern int RunListenServer(
 	void* instance,
@@ -90,6 +93,22 @@ Java_com_regoldsrc_regs_RegsActivity_nativeSetBoldFontPath( JNIEnv* env, jclass,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_GyroBridge_nativeOnGyro( JNIEnv*, jclass, jfloat x, jfloat y, jfloat z, jlong timestampNanos, jint rotation )
+{
+	Android_OnGyroJavaSample( x, y, z, static_cast<long long>( timestampNanos ), static_cast<int>( rotation ) );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_RegsActivity_nativeSetPlatformPath( JNIEnv* env, jclass, jstring path )
+{
+	const char* chars = path ? env->GetStringUTFChars( path, nullptr ) : nullptr;
+	Android_SetPlatformPath( chars ? chars : "" );
+	if( chars )
+		env->ReleaseStringUTFChars( path, chars );
+	LOGI( "platform path: %s", Android_GetPlatformPath() );
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_regoldsrc_regs_RegsActivity_nativeSetNativeLibraryDir( JNIEnv* env, jclass, jstring path )
 {
 	const char* chars = path ? env->GetStringUTFChars( path, nullptr ) : nullptr;
@@ -121,6 +140,59 @@ Java_com_regoldsrc_regs_RegsActivity_nativeSetStartupCommands( JNIEnv* env, jcla
 
 // EngineActivity is the dedicated SDL host used by the rebuilt launcher.
 extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_RegsActivity_nativeSetLaunchGame( JNIEnv* env, jclass, jstring game )
+{
+	const char* chars = game ? env->GetStringUTFChars( game, nullptr ) : nullptr;
+	Android_SetLaunchGame( chars ? chars : "" );
+	if( chars )
+		env->ReleaseStringUTFChars( game, chars );
+	LOGI( "launch game: %s", Android_GetLaunchGame() );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_RegsActivity_nativeSetRenderWidth( JNIEnv*, jclass, jint width )
+{
+	Android_SetRenderWidth( static_cast<int>( width ) );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_RegsActivity_nativeSetRenderHeight( JNIEnv*, jclass, jint height )
+{
+	Android_SetRenderHeight( static_cast<int>( height ) );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_RegsActivity_nativeSetStretchMode( JNIEnv*, jclass, jint enabled )
+{
+	Android_SetStretchMode( static_cast<int>( enabled ) );
+}
+
+// EngineActivity is the dedicated SDL host used by the rebuilt launcher.
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_EngineActivity_nativeSetLaunchGame( JNIEnv* env, jclass, jstring game )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetLaunchGame( env, nullptr, game );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_EngineActivity_nativeSetRenderWidth( JNIEnv* env, jclass, jint width )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetRenderWidth( env, nullptr, width );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_EngineActivity_nativeSetRenderHeight( JNIEnv* env, jclass, jint height )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetRenderHeight( env, nullptr, height );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_EngineActivity_nativeSetStretchMode( JNIEnv* env, jclass, jint enabled )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetStretchMode( env, nullptr, enabled );
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_regoldsrc_regs_EngineActivity_nativeSetGamePath( JNIEnv* env, jclass, jstring path )
 {
 	Java_com_regoldsrc_regs_RegsActivity_nativeSetGamePath( env, nullptr, path );
@@ -136,6 +208,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_regoldsrc_regs_EngineActivity_nativeSetBoldFontPath( JNIEnv* env, jclass, jstring path )
 {
 	Java_com_regoldsrc_regs_RegsActivity_nativeSetBoldFontPath( env, nullptr, path );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_EngineActivity_nativeSetPlatformPath( JNIEnv* env, jclass, jstring path )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetPlatformPath( env, nullptr, path );
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -173,6 +251,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_regoldsrc_regs_GameActivity_nativeSetBoldFontPath( JNIEnv* env, jclass, jstring path )
 {
 	Java_com_regoldsrc_regs_RegsActivity_nativeSetBoldFontPath( env, nullptr, path );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_regoldsrc_regs_GameActivity_nativeSetPlatformPath( JNIEnv* env, jclass, jstring path )
+{
+	Java_com_regoldsrc_regs_RegsActivity_nativeSetPlatformPath( env, nullptr, path );
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -218,12 +302,18 @@ int SDL_main( int argc, char* argv[] )
 
 	snprintf( basedir, sizeof( basedir ), "%s", gamePath );
 
-	// Half-Life is the default game. Only fall back to Counter-Strike when
-	// there is no valve/ liblist.gam but a cstrike/ one exists.
+	// Use the game card chosen in the launcher. Fall back to cstrike/ when
+	// present (historical default) and then valve/.
 	char probe[ 1200 ];
+	const char* requestedGame = Android_GetLaunchGame();
 	const char* game = "valve";
-	snprintf( probe, sizeof( probe ), "%s/valve/liblist.gam", gamePath );
-	if( access( probe, F_OK ) != 0 )
+	if( requestedGame && *requestedGame )
+	{
+		snprintf( probe, sizeof( probe ), "%s/%s/liblist.gam", gamePath, requestedGame );
+		if( access( probe, F_OK ) == 0 )
+			game = requestedGame;
+	}
+	else
 	{
 		snprintf( probe, sizeof( probe ), "%s/cstrike/liblist.gam", gamePath );
 		if( access( probe, F_OK ) == 0 )

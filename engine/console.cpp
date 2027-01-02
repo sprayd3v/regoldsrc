@@ -232,6 +232,9 @@ void Con_Clear_f()
 void Con_HideConsole_f()
 {
 	VGuiWrap2_HideConsole();
+#ifdef __ANDROID__
+	SDL_StopTextInput();
+#endif
 }
 
 /*
@@ -245,10 +248,18 @@ void Con_ToggleConsole_f()
 	if( VGuiWrap2_IsConsoleVisible() )
 	{
 		VGuiWrap2_HideConsole();
+#ifdef __ANDROID__
+		SDL_StopTextInput();
+#endif
 	}
 	else
 	{
 		VGuiWrap2_ShowConsole();
+#ifdef __ANDROID__
+		// Opening the console from a menu command must also raise the soft
+		// keyboard, just like the on-screen CONSOLE touch button.
+		SDL_StartTextInput();
+#endif
 	}
 }
 

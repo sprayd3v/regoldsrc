@@ -8,9 +8,10 @@
 // (Documentation/protocol/http-server-list.md):
 //   GET <base>/v1/servers/<gamedir>
 //   "ip <address>" = Xash3D server (protocol 49)
-//   "gs <address>" = GoldSrc server (protocol 48) -> ignored for now
+//   "gs <address>" = GoldSrc server (protocol 48)
 //
-// Only Xash3D rows are shown in the "Xash3D" section, per feature request.
+// The gamedir comes from the active mod (valve -> HL, cstrike -> CS 1.6),
+// so Counter-Strike opens the Counter-Strike server list instead of valve's.
 
 #include "quakedef.h"
 #include "cmd.h"
@@ -151,19 +152,25 @@ static bool XashSetNonBlocking( XashSocket s )
 }
 #endif
 
-static const char* const kDefaultStaticListUrl = "http://xash.su/server-list/v1/servers/valve";
+static const char* const kStaticListBaseUrl = "http://xash.su/server-list/v1/servers/";
 
-// Xash3D-compatible GoldSrc protocol-48 servers from FWGS/server-list
-// (valve.toml, "gs" rows). GoldSrc protocol 49 entries ("ip" rows) are
-// Xash3D-engine servers and reject this GoldSrc 48 client with
-// "unsupported protocol (48 should be 49)", so only protocol-48 entries are
-// shown/queried here until a native Xash49 client is available.
-static const char* const kFallbackXashServers[] =
+// Fallback addresses from FWGS/server-list when the HTTP list is unreachable.
+// "gs" rows are GoldSrc protocol-48 servers; "ip" rows are Xash3D protocol-49.
+static const char* const kFallbackValveServers[] =
 {
 	"104.239.127.57:27015",
 	"195.20.109.104:27015",
 	"82.67.199.14:27015",
 	"84.30.105.111:27023",
+};
+
+static const char* const kFallbackCStrikeServers[] =
+{
+	"104.234.65.245:27300",
+	"131.196.196.196:27020",
+	"176.118.222.43:27016",
+	"177.54.201.194:27015",
+	"188.82.25.32:27015",
 };
 
 static XashSuppState g_State = XASH_SUPP_IDLE;
@@ -186,6 +193,18 @@ static double g_HttpStartTime = 0.0;
 static double g_HttpLastDataTime = 0.0;
 static std::string g_HttpHost = "xash.su";
 static std::string g_HttpPath = "/server-list/v1/servers/valve";
+static std::string g_ActiveGameDir = "valve";
+
+static const char* XashGetActiveGameDir( void )
+{
+	if( !Q_stricmp( com_gamedir, "cstrike_beta" ) )
+		return "cstrike";
+
+	if( com_gamedir[0] )
+		return com_gamedir;
+
+	return "valve";
+}
 static std::string g_HttpResponse;
 static std::string g_HttpBody;
 
@@ -318,8 +337,9 @@ static void XashStartHttpFetch( void )
 	g_HttpStartTime = XashNow();
 	g_HttpLastDataTime = g_HttpStartTime;
 
-	const char* url = kDefaultStaticListUrl;
-	const char* scheme = strstr( url, "://" );
+	g_ActiveGameDir = XashGetActiveGameDir();
+	std::string url = std::string( kStaticListBaseUrl ) + g_ActiveGameDir;
+	const char* scheme = strstr( url.c_str(), "://" );
 	if( !scheme )
 	{
 		g_HttpFailed = true;
@@ -381,7 +401,7 @@ static void XashStartHttpFetch( void )
 		return;
 	}
 
-	Android_Log( 4, "XASH_SB HTTP GET http://%s%s", g_HttpHost.c_str(), g_HttpPath.c_str() );
+	Android_Log( 4, "XASH_SB HTTP GET http://%s%s (gamedir=%s)", g_HttpHost.c_str(), g_HttpPath.c_str(), g_ActiveGameDir.c_str() );
 }
 
 static bool XashPumpHttpConnect( void )
@@ -569,8 +589,8 @@ static void XashParseStaticListBody( const std::string& body )
 {
 	// Format: <directive> <address> per line, comments start with # or //
 	size_t pos = 0;
-	int added = 0;
-	int ignoredGs = 0;
+	int addedGs = 0;
+	int addedIp = 0;
 	while( pos < body.size() )
 	{
 		size_t eol = body.find( '\n', pos );
@@ -595,21 +615,20 @@ static void XashParseStaticListBody( const std::string& body )
 
 		if( dirLower == "gs" )
 		{
-			// "gs" = GoldSrc protocol 48 / Xash3D-compatible server. Our client
-			// speaks GoldSrc 48, so these are the joinable entries shown in the
-			// Xash3D section.
+			// GoldSrc protocol 48 server (directly joinable).
 			if( XashAddAddressCandidate( addr ) )
-				added++;
+				addedGs++;
 		}
 		else if( dirLower == "ip" )
 		{
-			// "ip" = Xash3D engine protocol 49. GoldSrc 48 clients are rejected
-			// by those servers ("unsupported protocol (48 should be 49)").
-			ignoredGs++;
+			// Xash3D protocol 49 server (listed and probed; join needs the
+			// protocol-49 client stack, see JoinSelected).
+			if( XashAddAddressCandidate( addr ) )
+				addedIp++;
 		}
 	}
-	Android_Log( 4, "XASH_SB static list parsed: joinable=%d xash49_skipped=%d total_candidates=%d",
-		added, ignoredGs, (int)g_AddressCandidates.size() );
+	Android_Log( 4, "XASH_SB static list parsed: gs=%d ip=%d total_candidates=%d gamedir=%s",
+		addedGs, addedIp, (int)g_AddressCandidates.size(), g_ActiveGameDir.c_str() );
 }
 
 static void XashSendQueriesToPending( XashPendingServer& server, bool includeChallenge )
@@ -688,13 +707,13 @@ static void XashBeginQuerying( void )
 	g_LastResponded = 0;
 	g_QueryStartTime = XashNow();
 	g_State = XASH_SUPP_QUERYING;
-	snprintf( g_StatusText, sizeof( g_StatusText ), "Querying %d Xash3D server(s)...", g_LastCandidateCount );
+	snprintf( g_StatusText, sizeof( g_StatusText ), "Querying %d server(s)...", g_LastCandidateCount );
 	Android_Log( 4, "XASH_SB querying %d candidates", g_LastCandidateCount );
 
 	if( g_Pending.empty() )
 	{
 		g_State = XASH_SUPP_DONE;
-		snprintf( g_StatusText, sizeof( g_StatusText ), "No Xash3D server addresses available" );
+		snprintf( g_StatusText, sizeof( g_StatusText ), "No server addresses available" );
 		XashCloseQuerySocket();
 		g_Revision++;
 	}
@@ -945,7 +964,7 @@ static void XashPumpQueries( void )
 	if( !allDone && elapsed < 3.0 )
 	{
 		snprintf( g_StatusText, sizeof( g_StatusText ),
-			"Querying Xash3D servers... %d/%d responded", g_LastResponded, g_LastCandidateCount );
+			"Querying servers... %d/%d responded", g_LastResponded, g_LastCandidateCount );
 		return;
 	}
 
@@ -973,12 +992,12 @@ static void XashPumpQueries( void )
 	if( g_Servers.empty() )
 	{
 		snprintf( g_StatusText, sizeof( g_StatusText ),
-			"No Xash3D servers responded (%d tried)", g_LastCandidateCount );
+			"No servers responded (%d tried)", g_LastCandidateCount );
 	}
 	else
 	{
 		snprintf( g_StatusText, sizeof( g_StatusText ),
-			"Found %d Xash3D server(s) (%d tried)", (int)g_Servers.size(), g_LastCandidateCount );
+			"Found %d server(s) (%d tried)", (int)g_Servers.size(), g_LastCandidateCount );
 	}
 	Android_Log( 4, "XASH_SB query done: %s", g_StatusText );
 }
@@ -994,11 +1013,18 @@ static void XashServerSupp_Refresh( void )
 	g_LastCandidateCount = 0;
 	g_Revision++;
 
-	for( size_t i = 0; i < sizeof( kFallbackXashServers ) / sizeof( kFallbackXashServers[0] ); ++i )
-		XashAddAddressCandidate( kFallbackXashServers[i] );
+	g_ActiveGameDir = XashGetActiveGameDir();
+	const bool bCStrikeList = !Q_stricmp( g_ActiveGameDir.c_str(), "cstrike" ) ||
+		!Q_stricmp( g_ActiveGameDir.c_str(), "czero" );
+	const char* const* fallback = bCStrikeList ? kFallbackCStrikeServers : kFallbackValveServers;
+	const size_t fallbackCount = bCStrikeList
+		? sizeof( kFallbackCStrikeServers ) / sizeof( kFallbackCStrikeServers[0] )
+		: sizeof( kFallbackValveServers ) / sizeof( kFallbackValveServers[0] );
+	for( size_t i = 0; i < fallbackCount; ++i )
+		XashAddAddressCandidate( fallback[i] );
 
 	g_State = XASH_SUPP_FETCHING;
-	snprintf( g_StatusText, sizeof( g_StatusText ), "Fetching Xash3D server list..." );
+	snprintf( g_StatusText, sizeof( g_StatusText ), "Fetching server list..." );
 	Android_Log( 4, "XASH_SB refresh start" );
 	XashStartHttpFetch();
 	if( g_HttpFailed )
@@ -1090,11 +1116,11 @@ CXashServerBrowserDialog::CXashServerBrowserDialog( vgui2::Panel* parent )
 
 	SetSizeable( false );
 	SetBounds( 0, 0, 640, 420 );
-	SetTitle( "Xash3D Servers", true );
+	SetTitle( "Servers", true );
 
-	// Category / section tab: pressing it shows/refreshes the Xash3D list.
-	m_pXashTab = new vgui2::Button( this, "Xash3DTab", "Xash3D", this, "SelectXash3D" );
-	m_pHeader = new vgui2::Label( this, "Xash3DHeader", "Xash3D Servers (GoldSrc-compatible)" );
+	// Category / section tab: pressing it shows/refreshes the list.
+	m_pXashTab = new vgui2::Button( this, "Xash3DTab", "Internet", this, "SelectXash3D" );
+	m_pHeader = new vgui2::Label( this, "Xash3DHeader", "Server Browser" );
 	m_pHeader->SetContentAlignment( vgui2::Label::a_west );
 
 	m_pList = new vgui2::ListPanel( this, "XashServerList" );
@@ -1103,7 +1129,7 @@ CXashServerBrowserDialog::CXashServerBrowserDialog( vgui2::Panel* parent )
 	m_pList->AddColumnHeader( 2, "players", "Players", 64, 0 );
 	m_pList->AddColumnHeader( 3, "ping", "Ping", 50, 0 );
 	m_pList->AddColumnHeader( 4, "address", "Address", 150, 0 );
-	m_pList->SetEmptyListText( "No Xash3D servers yet - press Refresh" );
+	m_pList->SetEmptyListText( "No servers yet - press Refresh" );
 	m_pList->SetMultiselectEnabled( false );
 
 	m_pStatus = new vgui2::Label( this, "XashServerStatus", "Ready" );
@@ -1164,13 +1190,13 @@ void CXashServerBrowserDialog::RebuildList( void )
 	if( g_Servers.empty() )
 	{
 		if( g_State == XASH_SUPP_DONE )
-			m_pList->SetEmptyListText( "No Xash3D servers responded - press Refresh to retry" );
+			m_pList->SetEmptyListText( "No servers responded - press Refresh to retry" );
 		else
-			m_pList->SetEmptyListText( "Loading Xash3D servers..." );
+			m_pList->SetEmptyListText( "Loading servers..." );
 	}
 	else
 	{
-		m_pList->SetEmptyListText( "No Xash3D servers yet - press Refresh" );
+		m_pList->SetEmptyListText( "No servers yet - press Refresh" );
 		int firstItem = m_pList->GetItemIDFromRow( 0 );
 		if( firstItem != m_pList->InvalidItemID() )
 			m_pList->SetSingleSelectedItem( firstItem );
@@ -1220,6 +1246,14 @@ void CXashServerBrowserDialog::JoinSelected( void )
 		return;
 
 	XashServerInfo info = g_Servers[index];
+
+	if( info.protocol == 49 )
+	{
+		m_pStatus->SetText( "Xash3D protocol 49 server - this GoldSrc 48 client can only join protocol 48 servers" );
+		Android_Log( 6, "XASH_SB cannot join Xash3D protocol 49 server %s (%s)", info.address, info.name );
+		return;
+	}
+
 	char command[192];
 	snprintf( command, sizeof( command ), "connect %s\n", info.address );
 	Android_Log( 4, "XASH_SB join %s (%s)", info.address, info.name );

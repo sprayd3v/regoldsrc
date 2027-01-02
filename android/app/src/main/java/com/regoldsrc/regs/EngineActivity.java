@@ -25,8 +25,13 @@ public class EngineActivity extends SDLActivity {
     private static final String TAG = "REGoldSrcEngine";
 
     public static native void nativeSetGamePath(String path);
+    public static native void nativeSetLaunchGame(String game);
+    public static native void nativeSetRenderWidth(int width);
+    public static native void nativeSetRenderHeight(int height);
+    public static native void nativeSetStretchMode(int enabled);
     public static native void nativeSetFontPath(String path);
     public static native void nativeSetBoldFontPath(String path);
+    public static native void nativeSetPlatformPath(String path);
     public static native void nativeSetNativeLibraryDir(String path);
     public static native void nativeSetConfigPath(String path);
     public static native void nativeSetStartupCommands(String commands);
@@ -141,10 +146,17 @@ public class EngineActivity extends SDLActivity {
         }
 
         prepareFonts();
+        preparePlatformResources();
         try {
             nativeSetNativeLibraryDir(getApplicationInfo().nativeLibraryDir);
             nativeSetConfigPath(new File(getFilesDir(), "hl.conf").getAbsolutePath());
+            nativeSetPlatformPath(new File(getFilesDir(), "platform").getAbsolutePath());
             nativeSetGamePath(path.trim());
+            String gameDir = getIntent().getStringExtra(RegsActivity.EXTRA_GAME_DIR);
+            nativeSetLaunchGame(gameDir == null ? "" : gameDir);
+            nativeSetRenderWidth(getIntent().getIntExtra(RegsActivity.EXTRA_RENDER_WIDTH, 0));
+            nativeSetRenderHeight(getIntent().getIntExtra(RegsActivity.EXTRA_RENDER_HEIGHT, 480));
+            nativeSetStretchMode(getIntent().getIntExtra(RegsActivity.EXTRA_STRETCH_MODE, 0));
             String commands = getIntent().getStringExtra(RegsActivity.EXTRA_STARTUP_COMMANDS);
             nativeSetStartupCommands(commands == null ? "" : commands);
         } catch (Throwable t) {
@@ -178,11 +190,65 @@ public class EngineActivity extends SDLActivity {
             Log.w(TAG, "Could not create font directory " + dir);
             return;
         }
-        copyFont("DejaVuSans.ttf", new File(dir, "DejaVuSans.ttf"), false);
-        copyFont("DejaVuSans-Bold.ttf", new File(dir, "DejaVuSans-Bold.ttf"), true);
+
+        // DejaVu remains the catch-all fallback. The Windows-compatible faces
+        // (Verdana, Tahoma, Arial, Marlett) are what the GoldSrc VGUI scheme
+        // actually asks for; bundling them gives Android the same glyph widths
+        // and metrics as the Win32 GDI build.
+        File regular = new File(dir, "DejaVuSans.ttf");
+        File bold = new File(dir, "DejaVuSans-Bold.ttf");
+        if (copyAssetFile("DejaVuSans.ttf", regular)) {
+            try {
+                nativeSetFontPath(regular.getAbsolutePath());
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "Could not set base font path", e);
+            }
+        }
+        if (copyAssetFile("DejaVuSans-Bold.ttf", bold)) {
+            try {
+                nativeSetBoldFontPath(bold.getAbsolutePath());
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "Could not set bold font path", e);
+            }
+        }
+
+        String[] extraFonts = new String[] {
+            "verdana.ttf", "verdanab.ttf",
+            "tahoma.ttf", "tahomabd.ttf",
+            "arial.ttf", "arialbd.ttf",
+            "marlett.ttf"
+        };
+        for (String name : extraFonts) {
+            copyAssetFile(name, new File(dir, name));
+        }
+        Log.i(TAG, "Prepared fonts in " + dir.getAbsolutePath());
     }
 
-    private void copyFont(String asset, File dst, boolean bold) {
+    private void preparePlatformResources() {
+        File platformDir = new File(getFilesDir(), "platform");
+        File resourceDir = new File(platformDir, "resource");
+        if (!resourceDir.exists() && !resourceDir.mkdirs()) {
+            Log.w(TAG, "Could not create platform resource directory " + resourceDir);
+            return;
+        }
+        try {
+            String[] names = getAssets().list("platform/resource");
+            if (names == null) {
+                return;
+            }
+            int copied = 0;
+            for (String name : names) {
+                if (copyAssetFile("platform/resource/" + name, new File(resourceDir, name))) {
+                    copied++;
+                }
+            }
+            Log.i(TAG, "Prepared " + copied + " platform resources in " + resourceDir.getAbsolutePath());
+        } catch (IOException e) {
+            Log.w(TAG, "Could not list bundled platform resources", e);
+        }
+    }
+
+    private boolean copyAssetFile(String asset, File dst) {
         InputStream in = null;
         FileOutputStream out = null;
         try {
@@ -194,14 +260,10 @@ public class EngineActivity extends SDLActivity {
                 out.write(buf, 0, n);
             }
             out.flush();
-            if (bold) {
-                nativeSetBoldFontPath(dst.getAbsolutePath());
-            } else {
-                nativeSetFontPath(dst.getAbsolutePath());
-            }
-            Log.i(TAG, "Prepared font " + dst.getAbsolutePath());
-        } catch (IOException | UnsatisfiedLinkError e) {
-            Log.w(TAG, "Could not prepare font " + asset, e);
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "Could not prepare asset " + asset, e);
+            return false;
         } finally {
             closeQuietly(in);
             closeQuietly(out);

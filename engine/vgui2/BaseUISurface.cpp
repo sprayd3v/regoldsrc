@@ -823,13 +823,24 @@ void BaseUISurface::SetCursor( vgui2::HCursor cursor )
 		}
 	}
 
-	const bool bUseRawInput = m_rawinput.value && BUsesSDLInput();
+	// CS 1.6 client input is relative-only (IN_ClientLookEvent). A Steam
+	// config.cfg typically ships m_rawinput 0, which would leave the cursor
+	// un-captured and stop mouse look at the window edge. Always capture the
+	// mouse in relative mode for Counter-Strike modules.
+#ifndef __ANDROID__
+	const bool bIsCStrike = !Q_stricmp( com_gamedir, "cstrike" ) ||
+		!Q_stricmp( com_gamedir, "cstrike_beta" ) || !Q_stricmp( com_gamedir, "czero" );
+#else
+	const bool bIsCStrike = false;
+#endif
+	const bool bUseRawInput = ( m_rawinput.value || bIsCStrike ) && BUsesSDLInput();
 
 	if( s_bUsedRawInputLast != bUseRawInput )
 	{
 		if( bWasVisible )
 		{
 			SDL_SetRelativeMouseMode( SDL_FALSE );
+			SDL_ShowCursor( 1 );
 		}
 		else
 		{
@@ -842,9 +853,13 @@ void BaseUISurface::SetCursor( vgui2::HCursor cursor )
 	//Cursor state change, update.
 	if( s_bCursorVisible != bWasVisible )
 	{
+		Android_Log( 4, "BASEUI_CURSOR cursor=%d visible=%d raw=%d", (int)cursor, s_bCursorVisible ? 1 : 0, bUseRawInput ? 1 : 0 );
 		if( bUseRawInput )
 		{
+			// Leaving relative mode does not guarantee the OS cursor is shown
+			// again, so explicitly update SDL's cursor visibility too.
 			SDL_SetRelativeMouseMode( s_bCursorVisible ? SDL_FALSE : SDL_TRUE );
+			SDL_ShowCursor( s_bCursorVisible ? 1 : 0 );
 		}
 		else
 		{

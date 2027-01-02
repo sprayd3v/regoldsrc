@@ -1,5 +1,7 @@
 #include <ctime>
 
+#include "../common/android_support.h"
+
 #include "quakedef.h"
 #include "buildnum.h"
 #include "cd.h"
@@ -106,6 +108,10 @@ cvar_t host_speeds = { const_cast<char*>("host_speeds"), const_cast<char*>("0") 
 
 cvar_t host_name = { const_cast<char*>("hostname"), const_cast<char*>("Half-Life") };
 cvar_t pausable = { const_cast<char*>("pausable"), const_cast<char*>("1"), FCVAR_SERVER };
+
+// Xash3D / cs16-client expects these console charset cvars to exist.
+cvar_t con_charset = { const_cast<char*>("con_charset"), const_cast<char*>("cp1252"), FCVAR_ARCHIVE };
+cvar_t cl_charset = { const_cast<char*>("cl_charset"), const_cast<char*>("utf-8"), FCVAR_ARCHIVE };
 
 unsigned short* host_basepal = nullptr;
 unsigned char* host_colormap = nullptr;
@@ -216,8 +222,12 @@ void Host_InitLocal()
 	Cvar_RegisterVariable( &fps_override );
 	extern cvar_t gyro;
 	extern cvar_t gyro_sens;
+	extern cvar_t touch_look_sens;
+	extern cvar_t touch_invert_y;
 	Cvar_RegisterVariable( &gyro );
 	Cvar_RegisterVariable( &gyro_sens );
+	Cvar_RegisterVariable( &touch_look_sens );
+	Cvar_RegisterVariable( &touch_invert_y );
 	Cvar_RegisterVariable( &host_name );
 	Cvar_RegisterVariable( &host_limitlocal );
 
@@ -240,6 +250,8 @@ void Host_InitLocal()
 	Cvar_RegisterVariable( &deathmatch );
 	Cvar_RegisterVariable( &coop );
 	Cvar_RegisterVariable( &pausable );
+	Cvar_RegisterVariable( &con_charset );
+	Cvar_RegisterVariable( &cl_charset );
 	Cvar_RegisterVariable( &skill );
 	
 	SV_SetMaxclients();
@@ -1394,27 +1406,37 @@ int Host_Init(quakeparms_t* parms)
 
 		VGui_Startup();
 
+		Android_Log( 4, "Host_Init: VID_Init begin" );
 		if (!VID_Init(host_basepal))
 		{
 			VGui_Shutdown();
 			return false;
 		}
+		Android_Log( 4, "Host_Init: VID_Init ok" );
 
 		Draw_Init();
+		Android_Log( 4, "Host_Init: Draw_Init ok" );
 
 		SCR_Init();
+		Android_Log( 4, "Host_Init: SCR_Init ok" );
 
 		R_Init();
+		Android_Log( 4, "Host_Init: R_Init ok" );
 
 		S_Init();
+		Android_Log( 4, "Host_Init: S_Init ok" );
 
 		CDAudio_Init();
+		Android_Log( 4, "Host_Init: CDAudio_Init ok" );
 
 		Voice_Init("voice_speex", 1);
+		Android_Log( 4, "Host_Init: Voice_Init ok" );
 
 		DemoPlayer_Init();
+		Android_Log( 4, "Host_Init: DemoPlayer_Init ok" );
 
 		CL_Init();
+		Android_Log( 4, "Host_Init: CL_Init ok" );
 	}
 	else
 	{

@@ -28,6 +28,10 @@ Write-Host "==> Building bundled HLSDK client and Half-Life game module"
 & (Join-Path $PSScriptRoot "build_hlsdk.ps1") -Ndk $Ndk -LibStage $libStage -Config $Config
 if ($LASTEXITCODE -ne 0) { throw "HLSDK module build failed." }
 
+Write-Host "==> Building Counter-Strike 1.6 client and server modules"
+& (Join-Path $PSScriptRoot "build_cs16.ps1") -Ndk $Ndk -LibStage $libStage -Config $Config
+if ($LASTEXITCODE -ne 0) { throw "Counter-Strike module build failed." }
+
 Write-Host "==> Configuring Android arm64 build ($Config)"
 $toolchain = Join-Path $repo "android-toolchain.cmake"
 $ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source

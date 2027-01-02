@@ -17,6 +17,8 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+
+import com.regoldsrc.regs.GyroBridge;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -65,6 +67,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     public void handlePause() {
         enableSensor(Sensor.TYPE_ACCELEROMETER, false);
+        enableSensor(Sensor.TYPE_GYROSCOPE, false);
     }
 
     public void handleResume() {
@@ -74,6 +77,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         setOnKeyListener(this);
         setOnTouchListener(this);
         enableSensor(Sensor.TYPE_ACCELEROMETER, true);
+        enableSensor(Sensor.TYPE_GYROSCOPE, true);
     }
 
     public Surface getNativeSurface() {
@@ -310,14 +314,18 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     // Sensor events
     public void enableSensor(int sensortype, boolean enabled) {
-        // TODO: This uses getDefaultSensor - what if we have >1 accels?
+        if (mSensorManager == null) {
+            return;
+        }
+        Sensor sensor = mSensorManager.getDefaultSensor(sensortype);
+        if (sensor == null) {
+            return;
+        }
         if (enabled) {
-            mSensorManager.registerListener(this,
-                            mSensorManager.getDefaultSensor(sensortype),
+            mSensorManager.registerListener(this, sensor,
                             SensorManager.SENSOR_DELAY_GAME, null);
         } else {
-            mSensorManager.unregisterListener(this,
-                            mSensorManager.getDefaultSensor(sensortype));
+            mSensorManager.unregisterListener(this, sensor);
         }
     }
 
@@ -328,6 +336,15 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     @Override
     public void onSensorChanged(SensorEvent event) {
+        if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+            try {
+                int rotation = mDisplay == null ? 1 : mDisplay.getRotation();
+                GyroBridge.nativeOnGyro(event.values[0], event.values[1],
+                        event.values[2], event.timestamp, rotation);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
         if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
 
             // Since we may have an orientation set, we won't receive onConfigurationChanged events.

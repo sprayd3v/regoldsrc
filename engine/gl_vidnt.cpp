@@ -104,26 +104,37 @@ static void Android_CreateScaledFBO( void )
 	if( nativeW <= 0 || nativeH <= 0 )
 		return;
 
-	if( nativeH <= ANDROID_RENDER_TARGET_HEIGHT )
-	{
-		Android_Log( 4, "GL android_scaled_fbo skipped native=%dx%d", nativeW, nativeH );
-		return;
-	}
+	const int requestedHeight = Android_GetRenderHeight();
+	const int requestedWidth = Android_GetRenderWidth();
+	const int stretchMode = Android_GetStretchMode();
 
-	int renderH = ANDROID_RENDER_TARGET_HEIGHT;
-	int renderW = (int)( ( (long long)nativeW * renderH + nativeH / 2 ) / nativeH );
-	if( renderW < 16 ) renderW = 16;
-	if( renderW > 4096 ) renderW = 4096;
+	int renderW = 0;
+	int renderH = 0;
 
-	// Wide phone screens (19.5:9 / 20:9) produced a render width just over
-	// 1024, forcing a 2048-wide power-of-two FBO texture with almost half of
-	// it unused. Cap the width at 1024 and derive the height from the aspect
-	// ratio so the FBO texture stays 1024x512 (half the memory and clear cost).
-	if( renderW > 1024 )
+	if( stretchMode )
 	{
-		renderW = 1024;
-		renderH = (int)( ( (long long)nativeH * renderW + nativeW / 2 ) / nativeW );
+		// Classic stretched resolution: render at a fixed resolution (default
+		// 4:3) and stretch the texture across the entire native display.
+		renderH = requestedHeight > 0 ? requestedHeight : 768;
+		renderW = requestedWidth > 0 ? requestedWidth : ( renderH * 4 ) / 3;
+		if( renderW < 16 ) renderW = 16;
 		if( renderH < 16 ) renderH = 16;
+		if( renderW > 4096 ) renderW = 4096;
+		if( renderH > 4096 ) renderH = 4096;
+	}
+	else
+	{
+		// Native / no scaled FBO: render directly to the EGL surface.
+		if( requestedHeight <= 0 || requestedHeight >= nativeH )
+		{
+			Android_Log( 4, "GL android_scaled_fbo skipped native=%dx%d requestedH=%d stretch=0",
+				nativeW, nativeH, requestedHeight );
+			return;
+		}
+		renderH = requestedHeight;
+		renderW = (int)( ( (long long)nativeW * renderH + nativeH / 2 ) / nativeH );
+		if( renderW < 16 ) renderW = 16;
+		if( renderW > 4096 ) renderW = 4096;
 	}
 
 	int texW = Android_NextPowerOfTwo( renderW );
@@ -167,8 +178,8 @@ static void Android_CreateScaledFBO( void )
 	g_AndroidRenderWidth = renderW;
 	g_AndroidRenderHeight = renderH;
 
-	Android_Log( 4, "GL android_scaled_fbo ready native=%dx%d render=%dx%d tex=%dx%d",
-		nativeW, nativeH, renderW, renderH, texW, texH );
+	Android_Log( 4, "GL android_scaled_fbo ready native=%dx%d render=%dx%d tex=%dx%d stretch=%d",
+		nativeW, nativeH, renderW, renderH, texW, texH, stretchMode );
 }
 #endif
 

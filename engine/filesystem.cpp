@@ -11,6 +11,10 @@
 #include "IRegistry.h"
 #include "sv_main.h"
 
+#ifdef __ANDROID__
+#include "android_support.h"
+#endif
+
 static CSysModule* g_pFileSystemModule = nullptr;
 static CreateInterfaceFn g_FileSystemFactory = nullptr;
 
@@ -404,6 +408,16 @@ bool FileSystem_SetGameDirectory( const char *pDefaultDir, const char *pGameDir 
 	FileSystem_AddDirectory( false, "BASE", "%s", GetBaseDirectory());
 	FileSystem_AddDirectory( true, "DEFAULTGAME", "%s/%s", GetBaseDirectory(), pDefaultDir );
 	FileSystem_AddDirectory( false, "PLATFORM", "%s/platform", GetBaseDirectory());
+#ifdef __ANDROID__
+	// Fallback platform assets extracted from the APK into app-internal
+	// storage. The selected game folder often omits platform/, which made
+	// VGUI icons (check boxes, combo arrows, window buttons) fail to load.
+	const char* pszAndroidPlatform = Android_GetPlatformPath();
+	if( pszAndroidPlatform && pszAndroidPlatform[ 0 ] )
+	{
+		FileSystem_AddDirectory( false, "PLATFORM", "%s", pszAndroidPlatform );
+	}
+#endif
 	return true;
 }
 

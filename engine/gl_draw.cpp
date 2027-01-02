@@ -1730,6 +1730,58 @@ void GL_UnloadTexture( char* identifier )
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Helpers for the Xash3D render_api compatibility layer (cs16-client)
+// ---------------------------------------------------------------------------
+static gltexture_t* CS16_FindGLTexture( int texnum )
+{
+	for( int i = 0; i < numgltextures; i++ )
+	{
+		gltexture_t* glt = &gltextures[i];
+		if( glt->servercount >= 0 && glt->texnum == texnum )
+			return glt;
+	}
+	return NULL;
+}
+
+int CS16_GLGetTextureWidth( int texnum )
+{
+	gltexture_t* glt = CS16_FindGLTexture( texnum );
+	return glt ? glt->width : 0;
+}
+
+int CS16_GLGetTextureHeight( int texnum )
+{
+	gltexture_t* glt = CS16_FindGLTexture( texnum );
+	return glt ? glt->height : 0;
+}
+
+const char* CS16_GLGetTextureName( int texnum )
+{
+	gltexture_t* glt = CS16_FindGLTexture( texnum );
+	return glt ? glt->identifier : "";
+}
+
+int CS16_GLFindTexture( const char* name )
+{
+	if( !name || !*name )
+		return 0;
+	for( int i = 0; i < numgltextures; i++ )
+	{
+		gltexture_t* glt = &gltextures[i];
+		if( glt->servercount >= 0 && !Q_stricmp( glt->identifier, name ) )
+			return glt->texnum;
+	}
+	return 0;
+}
+
+void CS16_GLFreeTexture( int texnum )
+{
+	gltexture_t* glt = CS16_FindGLTexture( texnum );
+	if( glt )
+		GL_FreeGLTex( glt );
+}
+
 void GL_PaletteInit( void )
 {
 	int i;

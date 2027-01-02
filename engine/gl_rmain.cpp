@@ -2033,71 +2033,27 @@ void R_Clear( void )
 {
 	R_ForceCVars(cl.maxclients > 1);
 
-#ifdef __ANDROID__
-	// Guarantee a visible framebuffer on Android. If the sky or world fails
-	// to draw (missing assets, GLES1 incompatibility, failed map load) the
-	// old path cleared only depth, leaving an untouched/black color buffer.
-	// Sky and world geometry still overwrite these pixels where they draw.
+	// Always clear both colour and depth every frame. The old path cleared
+	// only depth unless gl_clear was set, which left stale pixels (frame
+	// ghosting/backtracking) whenever CS 1.6's sky/world did not cover every
+	// pixel or the scene was drawn with a restricted viewport.
 	//
-	// glClear is affected by the scissor box, color mask and depth mask. 2D
+	// glClear is affected by the scissor box, colour mask and depth mask. 2D
 	// overlays (menu/VGUI) can leave one of these in a restricted state, which
-	// used to prevent the depth buffer from being cleared and rejected the
-	// entire 3D scene on the following frame.
+	// could also reject the entire 3D scene on the following frame.
 	qglDisable(GL_SCISSOR_TEST);
 	if( qglColorMask ) qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	qglDepthMask(GL_TRUE);
+#ifdef __ANDROID__
 	qglClearColor(0.07f, 0.13f, 0.23f, 1.0f);
+#else
+	qglClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+#endif
 	qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	qglClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	gldepthmin = 0;
 	gldepthmax = 1;
 	qglDepthFunc(GL_LEQUAL);
-	qglDepthRange(gldepthmin, gldepthmax);
-	return;
-#endif
-
-	if (r_mirroralpha.value != 1.0)
-	{
-		if (gl_clear.value)
-			qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-		else
-			qglClear(GL_DEPTH_BUFFER_BIT);
-		gldepthmin = 0;
-		gldepthmax = 0.5;
-		qglDepthFunc(GL_LEQUAL);
-	}
-	else if (gl_ztrick.value)
-	{
-		static int trickframe;
-
-		if (gl_clear.value)
-			qglClear(GL_COLOR_BUFFER_BIT);
-
-		trickframe++;
-		if (trickframe & 1)
-		{
-			gldepthmin = 0;
-			gldepthmax = 0.5;
-			qglDepthFunc(GL_LEQUAL);
-		}
-		else
-		{
-			gldepthmin = 1;
-			gldepthmax = 0.5;
-			qglDepthFunc(GL_GEQUAL);
-		}
-	}
-	else
-	{
-		if (gl_clear.value)
-			qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-		else
-			qglClear(GL_DEPTH_BUFFER_BIT);
-		gldepthmin = 0;
-		gldepthmax = 1;
-		qglDepthFunc(GL_LEQUAL);
-	}
-
 	qglDepthRange(gldepthmin, gldepthmax);
 }
 
@@ -2252,13 +2208,23 @@ model_t* R_LoadMapSprite( const char* szFilename )
 
 		size = width * height;
 
+		if (size <= 0 || static_cast<long long>(size) * 4 > 0x300000)
+		{
+			Con_Printf(const_cast<char*>("Wrong map image dimensions in %s\n"), filename);
+			Mem_Free(buffer);
+			return NULL;
+		}
+
 		for (i = 0; i < size; i++)
 		{
 			if (buffer[4 * i + 0] == 0 &&
 				buffer[4 * i + 1] == 0xFF &&
 				buffer[4 * i + 2] == 0)
 			{
-				*(unsigned long*)&buffer[4 * i] = 0;
+				// Use an explicitly 32-bit store: unsigned long is 64-bit on
+				// LP64 Android and wrote 4 bytes past the end of the buffer
+				// for the final pixel, crashing when entering a map.
+				*reinterpret_cast<unsigned int*>(&buffer[4 * i]) = 0;
 			}
 		}
 	}
@@ -2296,6 +2262,15 @@ model_t* R_LoadMapSprite( const char* szFilename )
 
 		size = width * height;
 
+		if (size <= 0 || static_cast<long long>(size) * 4 > 0x300000)
+		{
+			Con_Printf(const_cast<char*>("Wrong map image dimensions in %s\n"), filename);
+			Mem_Free(buffer);
+			Mem_Free(buffer3);
+			Mem_Free(packPalette);
+			return NULL;
+		}
+
 		for (i = 0; i < size; i++)
 		{
 			buffer[4 * i + 0] = packPalette[3 * buffer3[i] + 0];
@@ -2306,7 +2281,9 @@ model_t* R_LoadMapSprite( const char* szFilename )
 				buffer[4 * i + 1] == 0xFF &&
 				buffer[4 * i + 2] == 0)
 			{
-				*(unsigned long*)&buffer[4 * i] = 0;
+				// 32-bit store; unsigned long is 64-bit on Android and used
+				// to overwrite the byte after the final pixel.
+				*reinterpret_cast<unsigned int*>(&buffer[4 * i]) = 0;
 			}
 			else
 			{

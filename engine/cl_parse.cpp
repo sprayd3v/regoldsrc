@@ -2,6 +2,7 @@
 #include "../common/android_support.h"
 #include "client.h"
 #include "cl_parse.h"
+#include "xash49.h"
 #include "cl_tent.h"
 #include "protocol.h"
 #include "screen.h"
@@ -1426,6 +1427,12 @@ void CL_ParseServerInfo()
 	int		i, mungebuffer;
 	char	szSendres[20];
 	char	mapBaseName[4096];
+	char	mapName49[128] = {};
+	char	mapTitle49[128] = {};
+	char	gameDir49[64] = {};
+	int		maxEntities49 = 0;
+	int		maxModels49 = 0;
+	bool	bg49 = false;
 
 	if (fs_startup_timings.value != 0.0)
 		AddStartupTiming("begin CL_ParseServerInfo()");
@@ -1446,6 +1453,84 @@ void CL_ParseServerInfo()
 
 	i = MSG_ReadLong();
 
+	if (X49_Active())
+	{
+		if (i != 49)
+		{
+			Con_Printf(const_cast<char*>("Server returned version %i, expected 49\n"), i);
+			return;
+		}
+
+		cl.servercount = MSG_ReadLong();
+		cl.serverCRC = MSG_ReadLong();
+		cl.playernum = MSG_ReadByte();
+		cl.maxclients = MSG_ReadByte();
+		maxEntities49 = MSG_ReadWord();
+		maxModels49 = MSG_ReadWord();
+		Q_strncpy(mapName49, MSG_ReadString(), sizeof(mapName49) - 1);
+		Q_strncpy(mapTitle49, MSG_ReadString(), sizeof(mapTitle49) - 1);
+		bg49 = MSG_ReadOneBit() != 0;
+		Q_strncpy(gameDir49, MSG_ReadString(), sizeof(gameDir49) - 1);
+		g_x49ServerFeatures = MSG_ReadLong();
+
+		// Player hulls are supplied by Xash3D; keep our client hulls as they
+		// are used by prediction. Consume the bytes to stay in sync.
+		for (i = 0; i < MAX_MAP_HULLS * 3; i++)
+		{
+			(void)MSG_ReadChar();
+			(void)MSG_ReadChar();
+		}
+
+		if (cl.playernum < 0 || cl.playernum >= MAX_CLIENTS || cl.maxclients < 1 || cl.maxclients > MAX_CLIENTS)
+		{
+			Con_Printf(const_cast<char*>("Bad playernum/maxclients (%d/%d) from Xash3D server\n"), cl.playernum, cl.maxclients);
+			CL_Disconnect_f();
+			return;
+		}
+
+		Cvar_SetValue(const_cast<char*>("r_decals"), cl.maxclients != 1 ? mp_decals.value : sp_decals.value);
+		R_ForceCVars((qboolean)(cl.maxclients > 1));
+
+		CL_DeallocateDynamicData();
+		CL_ReallocateDynamicData(cl.maxclients);
+		if (maxEntities49 > cl.max_edicts)
+		{
+			// The 49 server can use more edict slots than our default formula.
+			Con_DPrintf(const_cast<char*>("Xash49 maxEdicts %d > client %d; keeping client allocation\n"), maxEntities49, cl.max_edicts);
+		}
+		Android_Log(4, "X49_SERVERDATA playernum=%d maxclients=%d maxEdicts=%d maxModels=%d map='%s' title='%s' gamedir='%s'",
+			cl.playernum, cl.maxclients, maxEntities49, maxModels49, mapName49, mapTitle49, gameDir49);
+
+		for (i = 0; i < 32; i++)
+			COM_ClearCustomizationList(&cl.players[i].customdata, true);
+		CL_CreateCustomizationList();
+
+		cl.gametype = 1; // deathmatch
+		snprintf(cl.levelname, sizeof(cl.levelname), "maps/%s.bsp", mapName49);
+
+		if (!CL_CheckGameDirectory(gameDir49))
+			return;
+
+		COM_FileBase(cl.levelname, mapBaseName);
+		if (cl.maxclients > 1)
+		{
+			FS_LogLevelLoadStarted(mapBaseName);
+			VGuiWrap2_LoadingStarted("level", mapBaseName);
+		}
+		cls.isVAC2Secure = 0;
+		if (!CL_CheckCRCs(cl.levelname))
+			return;
+
+		gHostSpawnCount = cl.servercount;
+		cls.state = ca_connected;
+		CL_BeginDemoStartup();
+		SetSecondaryProgressBar(100.0);
+		snprintf(szSendres, sizeof(szSendres), "sendres %i\n", CL_GetServerCount());
+		MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString(&cls.netchan.message, szSendres);
+	}
+	else
+	{
 	if (i != PROTOCOL_VERSION && !cls.demoplayback)
 	{
 		Con_Printf(const_cast<char*>("Server returned version %i, not %i\n"), i, PROTOCOL_VERSION);
@@ -1522,6 +1607,7 @@ void CL_ParseServerInfo()
 
 	MSG_WriteByte(&cls.netchan.message, clc_stringcmd);
 	MSG_WriteString(&cls.netchan.message, szSendres);
+	}
 
 	if (fs_startup_timings.value != 0.0)
 		AddStartupTiming("end   CL_ParseServerInfo()");

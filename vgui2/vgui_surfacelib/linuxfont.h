@@ -1,8 +1,9 @@
 // linuxfont.h - FreeType backed VGUI font implementation for Android/Linux.
 //
 // Mirrors the CWin32Font interface so the shared VGUI surfacelib code can use
-// it. Glyph metrics and masks come from FreeType, so VGUI menus, HUD text and
-// localization strings render with real glyphs on Android.
+// it. Font faces and metrics are selected to match the Win32 GDI build, so
+// menus, HUD text and localization strings render with the same layout on
+// Android as on PC.
 #ifndef VGUI2_VGUI_SURFACELIB_LINUXFONT_H
 #define VGUI2_VGUI_SURFACELIB_LINUXFONT_H
 
@@ -42,7 +43,9 @@ public:
 
 private:
 	bool EnsureFace( bool bold );
-	const char* ChooseFontFile( bool bold ) const;
+	bool ResolveFontFile( const char* windowsFontName, bool bold, bool symbol, char* out, size_t outSize ) const;
+	FT_ULong MapChar( int ch ) const;
+	FT_Int32 GetLoadFlags( int ch, bool render ) const;
 
 private:
 	char m_szName[ 128 ];
@@ -52,7 +55,14 @@ private:
 	int  m_iHeight;
 	int  m_iAscent;
 	int  m_iMaxCharWidth;
+	int  m_iBlur;
+	int  m_iScanLines;
+	int  m_iDropShadowOffset;
 	bool m_bUnderlined;
+	bool m_bAntiAliased;
+	bool m_bRotary;
+	bool m_bAdditive;
+	bool m_bSymbol;
 	bool m_bValid;
 
 	FT_Face m_Face;

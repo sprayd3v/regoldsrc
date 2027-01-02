@@ -66,6 +66,9 @@ struct event_state_s
 //============================================================================
 
 extern	char			*pr_strings;
+void ED_ResetStringPool( void );
+char* ED_NewString( const char* string );
+string_t AllocEngineString( const char* szValue );
 extern	globalvars_t	gGlobalVariables;
 
 //============================================================================

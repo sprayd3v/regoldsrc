@@ -1046,6 +1046,11 @@ void LoadEntityDLLs(char* szBaseDir)
 	char szGameDir[64];
 	Q_strncpy(szGameDir, com_gamedir, ARRAYSIZE(szGameDir));
 
+	// Select the bundled Counter-Strike server module (libcs.so) for cstrike.
+	Android_SetCStrikeModuleMode(
+		!stricmp(szGameDir, "cstrike") || !stricmp(szGameDir, "cstrike_beta") ||
+		!stricmp(szGameDir, "czero") ? 1 : 0 );
+
 	if (stricmp(szGameDir, "valve"))
 		gmodinfo.bIsMod = true;
 

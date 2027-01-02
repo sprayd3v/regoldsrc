@@ -718,15 +718,12 @@ enum
 
 typedef unsigned int	func_t;
 
-// String offsets are pointer differences (pointer - pStringBase). On 64-bit
-// targets they do not fit in 32 bits; truncating them produces bogus entity
-// classname pointers during map spawn.
-#if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__)
-#include <stdint.h>
-typedef uintptr_t	string_t;
-#else
-typedef unsigned int	string_t;
-#endif
+// string_t is part of the GoldSrc game-DLL ABI (entvars_t, edict_t,
+// globalvars_t, server function tables) and must stay 32-bit even on 64-bit
+// targets. Use a signed 32-bit offset like Xash3D so negative offsets
+// (MAKE_STRING of engine-side literals below the string pool) sign-extend
+// correctly during pointer arithmetic.
+typedef int	string_t;
 
 typedef unsigned char 		byte;
 typedef unsigned short 		word;

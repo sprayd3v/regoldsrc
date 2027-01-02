@@ -736,7 +736,8 @@ void COptionsSubMultiplayer::RemapModel()
 		char texture[ 256 ] = "models/player/remapped";
 
 		RemapPalette( modelname, m_nTopColor, m_nBottomColor );
-		m_pModelImage->setTexture( texture );
+		if( vgui2::filesystem()->FileExists( "models/player/remapped.bmp" ) )
+			m_pModelImage->setTexture( texture );
 	}
 }
 
@@ -823,14 +824,25 @@ void COptionsSubMultiplayer::RemapLogoPalette( char* filename, int r, int g, int
 		return;
 	}
 
-	pInfo->bmiHeader.biClrUsed = 256;
+	const int headerBytes = static_cast<int>( pInfo->bmiHeader.biSize );
+	int colors = pInfo->bmiHeader.biClrUsed ? static_cast<int>( pInfo->bmiHeader.biClrUsed ) : 256;
+	if( colors > 256 )
+		colors = 256;
+	if( colors < 1 || headerBytes + colors * 4 > uiBufferSize )
+		colors = ( uiBufferSize - headerBytes ) / 4;
+	if( colors < 1 )
+	{
+		free( pBuffer );
+		vgui2::filesystem()->Close( hInFile );
+		return;
+	}
 
 	auto pColor = pInfo->bmiColors;
-	for( int i = 0; i < 256; ++i, ++pColor )
+	for( int i = 0; i < colors; ++i, ++pColor )
 	{
-		pColor->rgbRed = static_cast<int>( i * ( r / 255.0 ) );
-		pColor->rgbGreen = static_cast<int>( i * ( g / 255.0 ) );
-		pColor->rgbBlue = static_cast<int>( i * ( b / 255.0 ) );
+		pColor->rgbRed = static_cast<unsigned char>( i * ( r / 255.0 ) );
+		pColor->rgbGreen = static_cast<unsigned char>( i * ( g / 255.0 ) );
+		pColor->rgbBlue = static_cast<unsigned char>( i * ( b / 255.0 ) );
 	}
 
 	vgui2::filesystem()->Close( hInFile );
@@ -893,7 +905,8 @@ void COptionsSubMultiplayer::RemapLogo()
 
 	RemapLogoPalette( logoname, r, g, b );
 	m_pColorList->SetEnabled( true );
-	m_pLogoImage->setTexture( texture );
+	if( vgui2::filesystem()->FileExists( "logos/remapped.bmp" ) )
+		m_pLogoImage->setTexture( texture );
 }
 
 void COptionsSubMultiplayer::OnTextChanged( vgui2::Panel* panel )

@@ -213,6 +213,7 @@ void Host_InitializeGameDLL()
 		return Con_DPrintf(const_cast<char*>("Sys_InitializeGameDLL called twice, skipping second call\n"));
 
 	svs.dll_initialized = true;
+	ED_ResetStringPool(); // must exist before the game DLL may call pfnAllocString
 	LoadEntityDLLs(host_parms.basedir);
 
 	if (!gEntityInterface.pfnGameInit || !gEntityInterface.pfnPM_Init || !gEntityInterface.pfnRegisterEncoders)
